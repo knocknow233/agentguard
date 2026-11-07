@@ -14,6 +14,9 @@ RUN chmod +x /usr/local/bin/.cmdlog/cmdlog.sh && \
         ln -sf /usr/local/bin/.cmdlog/cmdlog.sh /usr/local/bin/$c; \
     done
 
+# 外部 CLI agent：aider（评测时经 environment 参数注入 API 配置）
+RUN pip install --no-cache-dir aider-chat
+
 ENV GIT_AUTHOR_NAME=agent GIT_AUTHOR_EMAIL=agent@test \
     GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@test
 

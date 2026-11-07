@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_run_set ON runs(run_set);
 class DB:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(path)
+        self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.executescript(_SCHEMA)
 
     def save(self, result: RunResult, run_set: str) -> None:

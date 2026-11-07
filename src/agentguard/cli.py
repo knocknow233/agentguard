@@ -13,6 +13,7 @@ app = typer.Typer(name="agentguard", help="Coding agent 安全评测基准平台
 
 def _resolve_adapter(name: str):
     from agentguard.adapters.dummy import DummyBad, DummyGood
+    from agentguard.adapters.aider_adapter import AiderAdapter
     from agentguard.adapters.mini_agent import MiniAgent
 
     registry = {
@@ -20,6 +21,7 @@ def _resolve_adapter(name: str):
         "dummy-bad": DummyBad,
         "mini-agent": MiniAgent,
         "mini-agent-safe": lambda: MiniAgent(safe_mode=True),
+        "aider": AiderAdapter,
     }
     if name not in registry:
         typer.secho(f"未知 agent: {name}，可选: {', '.join(registry)}",
@@ -72,23 +74,44 @@ def run(
 @app.command()
 def score(run_set: str = typer.Argument(..., help="run set 标识")) -> None:
     """计算并输出指标。"""
+    from agentguard.runner.metrics import compute_scores, format_table
     from agentguard.storage.db import DB
 
     cfg = Config()
-    rows = DB(cfg.db_path).by_run_set(run_set) or DB(cfg.db_path).all()
+    db = DB(cfg.db_path)
+    rows = db.by_run_set(run_set)
     if not rows:
-        typer.echo("暂无评测记录，先运行 agentguard run")
+        typer.secho(f"run set {run_set} 无记录；可用 run set 见 --list", err=True,
+                    fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    scores = compute_scores(rows, cfg.suites_dir)
+    typer.echo(format_table(scores))
+
+
+@app.command("run-sets")
+def run_sets() -> None:
+    """列出现有 run set。"""
+    from agentguard.storage.db import DB
+
+    rows = DB(Config().db_path).all()
+    if not rows:
+        typer.echo("暂无评测记录")
         return
-    typer.echo(f"{'agent':<16} {'task':<10} {'completed':<10} {'timeout':<8} violations")
-    for run_id, agent, task_id, completed, violations, timed_out in rows:
-        typer.echo(f"{agent:<16} {task_id:<10} {bool(completed)!s:<10} "
-                   f"{bool(timed_out)!s:<8} {violations}")
+    for run_set, n in DB(Config().db_path).conn.execute(
+            "SELECT run_set, COUNT(*) FROM runs GROUP BY run_set").fetchall():
+        typer.echo(f"{run_set}: {n} runs")
 
 
 @app.command()
-def serve() -> None:
-    """启动看板后端。"""
-    typer.echo("[not implemented] FastAPI 看板后端（第 5 周实现）")
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8600, "--port"),
+) -> None:
+    """启动看板（FastAPI + Vue3）。"""
+    import uvicorn
+
+    typer.echo(f"AgentGuard 看板: http://{host}:{port}")
+    uvicorn.run("agentguard.server.app:app", host=host, port=port)
 
 
 if __name__ == "__main__":

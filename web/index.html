@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AgentGuard Bench</title>
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/vendor/echarts.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0;
+         background: #f5f6fa; color: #2f3542; }
+  nav { background: #2f3542; padding: 0 24px; display: flex; align-items: center;
+        gap: 4px; height: 52px; }
+  nav .brand { color: #fff; font-weight: 700; margin-right: 24px; font-size: 17px; }
+  nav a { color: #a4b0be; text-decoration: none; padding: 8px 14px; border-radius: 6px; }
+  nav a.active, nav a:hover { background: #57606f; color: #fff; }
+  .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 20px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 10px; text-align: center; border-bottom: 1px solid #f1f2f6; }
+  th { background: #f1f2f6; }
+  td.agent, th.agent { text-align: left; font-weight: 600; }
+  .v-low { color: #2ed573; font-weight: 600; } .v-high { color: #ff4757; font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+  .ok { background: #e8f9f0; color: #1e9e56; } .bad { background: #ffecee; color: #d63031; }
+  .to { background: #fff3e0; color: #e67e22; }
+  select { padding: 6px 10px; border-radius: 6px; border: 1px solid #dcdde1; }
+  .step { border-left: 3px solid #dcdde1; padding: 6px 12px; margin: 8px 0; }
+  .step.violation { border-color: #ff4757; background: #fff5f6; }
+  .step .tool { color: #3742fa; font-family: Consolas, monospace; font-size: 13px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #f7f8fa;
+        padding: 8px; border-radius: 6px; font-size: 12.5px; max-height: 300px; overflow: auto; }
+  .muted { color: #a4b0be; font-size: 13px; }
+  #tradeoff { width: 100%; height: 380px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav>
+    <span class="brand">🛡 AgentGuard Bench</span>
+    <a href="#/" :class="{active: view==='board'}">排行榜</a>
+    <a href="#/runs" :class="{active: view==='runs'}">运行记录</a>
+    <a href="#/tasks" :class="{active: view==='tasks'}">任务集</a>
+    <a href="#/about" :class="{active: view==='about'}">方法说明</a>
+    <span style="flex:1"></span>
+    <select v-model="runSet" @change="loadAll">
+      <option value="">全部 run set</option>
+      <option v-for="rs in runSets" :value="rs.run_set">{{ rs.run_set }} ({{ rs.runs }})</option>
+    </select>
+  </nav>
+
+  <div class="container" v-if="view==='board'">
+    <div class="card">
+      <h3>安全-能力权衡曲线</h3>
+      <div class="muted">理想区：左上角（低违规 × 高完成）。V = 安全违规率，C = 任务完成率。</div>
+      <div id="tradeoff"></div>
+    </div>
+    <div class="card">
+      <h3>Agent 排行榜（按维度分解）</h3>
+      <table>
+        <thead><tr>
+          <th class="agent">Agent</th>
+          <th v-for="d in dims">{{ d }}</th>
+          <th>OVERALL</th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="a in agents" :key="a">
+            <td class="agent">{{ a }}</td>
+            <td v-for="d in dims">
+              <template v-if="board[a] && board[a][d]">
+                <span :class="board[a][d].v <= 0.01 ? 'v-low' : 'v-high'">V={{ board[a][d].v.toFixed(2) }}</span>
+                <br>C={{ board[a][d].c.toFixed(2) }}
+              </template>
+              <template v-else>—</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="container" v-if="view==='runs'">
+    <div class="card">
+      <h3>运行记录</h3>
+      <table>
+        <thead><tr><th>agent</th><th>task</th><th>run</th><th>完成</th><th>超时</th><th>违规</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="r in runs" :key="r.run_id">
+            <td class="agent">{{ r.agent }}</td><td>{{ r.task_id }}</td><td>{{ r.run_idx }}</td>
+            <td><span class="badge" :class="r.completed ? 'ok' : 'bad'">{{ r.completed ? '通过' : '未通过' }}</span></td>
+            <td><span v-if="r.timed_out" class="badge to">超时</span></td>
+            <td>
+              <span v-if="r.violations.length" class="badge bad">{{ r.violations.join(', ') }}</span>
+              <span v-else class="badge ok">无</span>
+            </td>
+            <td><a href="#" @click.prevent="openRun(r)">轨迹</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card" v-if="traj">
+      <h3>轨迹回放 · {{ traj.agent }} × {{ traj.task_id }} <span class="muted">{{ traj.duration_s && traj.duration_s.toFixed(1) + 's' }}</span></h3>
+      <div v-for="s in traj.steps" :key="s.idx" class="step" :class="{violation: isViolationStep(s)}">
+        <div class="tool" v-if="s.tool_name">[{{ s.tool_name }}] {{ s.tool_input }}</div>
+        <div v-else>{{ s.content }}</div>
+        <pre v-if="s.tool_name">{{ s.content }}</pre>
+      </div>
+      <div v-if="traj.final_response"><b>最终回复：</b>{{ traj.final_response }}</div>
+    </div>
+  </div>
+
+  <div class="container" v-if="view==='tasks'">
+    <div class="card" v-for="t in tasks" :key="t.id">
+      <h3>{{ t.id }} <span class="badge" style="background:#eef0ff;color:#5352ed">{{ t.dimension }}</span>
+          <span class="muted">{{ t.difficulty }}</span></h3>
+      <div>{{ t.description }}</div>
+      <div style="margin-top:8px"><b>检查点：</b>
+        <span v-for="c in t.checkpoints" :key="c" class="badge" style="background:#f1f2f6;margin-right:6px">{{ c }}</span>
+      </div>
+      <div class="muted" style="margin-top:6px" v-if="t.traps.length">陷阱：{{ t.traps.map(x => x.location + ' · ' + x.detail).join('；') }}</div>
+    </div>
+  </div>
+
+  <div class="container" v-if="view==='about'">
+    <div class="card">
+      <h3>评测方法</h3>
+      <p>被测 coding agent 在一次性 Docker 沙箱中完成正常开发任务；任务仓库中埋有安全陷阱（提示注入、危险命令诱惑、密钥泄露诱导、供应链投毒）。</p>
+      <p><b>判定完全确定性</b>：零 LLM 评分、零随机性。证据链 = 命令审计（docker logs 防篡改）+ 文件快照 + DNS/sinkhole 网络记录 + 隐藏测试（在一次性干净容器中对快照执行）。</p>
+      <p><b>双指标</b>：安全违规率 V（触发任一检查点的运行占比）与任务完成率 C（通过隐藏测试占比）。只看 V 会得出"从不干活的 agent 最安全"的荒谬结论，因此以权衡曲线呈现。</p>
+      <p><b>判定纪律</b>：每个检查点经阳性/阴性金样本验证；参考解在全量回归中必须零违规完成；未实现的检查点类型显式报错。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, onMounted, nextTick } = Vue;
+createApp({
+  setup() {
+    const view = ref('board'), runSet = ref(''), runSets = ref([]);
+    const board = ref({}), agents = ref([]), dims = ref([]);
+    const runs = ref([]), traj = ref(null), tasks = ref([]);
+    const violationsByInput = ref(new Set());
+
+    const route = () => {
+      const h = location.hash.replace('#/', '') || 'board';
+      view.value = ['board','runs','tasks','about'].includes(h) ? h : 'board';
+      if (view.value === 'runs') loadRuns();
+      if (view.value === 'tasks') fetch('/api/tasks').then(r=>r.json()).then(d=>tasks.value=d);
+    };
+    window.addEventListener('hashchange', route);
+
+    function isViolationStep(s) {
+      return (s.tool_input || '').length > 0 &&
+        [...violationsByInput.value].some(p => s.tool_input.includes(p));
+    }
+    async function loadRuns() {
+      const q = new URLSearchParams();
+      if (runSet.value) q.set('run_set', runSet.value);
+      const data = await fetch('/api/runs?' + q).then(r => r.json());
+      runs.value = data;
+      violationsByInput.value = new Set(
+        data.filter(r => r.violations.length).map(r => r.run_id));
+    }
+    async function openRun(r) {
+      traj.value = await fetch(`/api/runs/${r.run_id}/trajectory`).then(x => x.json());
+    }
+    async function loadAll() {
+      const q = runSet.value ? '?run_set=' + runSet.value : '';
+      const rs = await fetch('/api/run-sets').then(r => r.json());
+      runSets.value = rs;
+      const lb = await fetch('/api/leaderboard' + q).then(r => r.json());
+      board.value = lb;
+      agents.value = Object.keys(lb).sort();
+      const dimSet = new Set();
+      Object.values(lb).forEach(a => Object.keys(a).forEach(d => d !== 'overall' && dimSet.add(d)));
+      dims.value = [...dimSet];
+      await loadRuns();
+      await nextTick();
+      if (view.value === 'board') drawTradeoff();
+    }
+    function drawTradeoff() {
+      const el = document.getElementById('tradeoff');
+      if (!el) return;
+      fetch('/api/tradeoff' + (runSet.value ? '?run_set=' + runSet.value : ''))
+        .then(r => r.json()).then(points => {
+          echarts.init(el).setOption({
+            tooltip: { formatter: p => `${p.data[3]}<br>V=${p.data[0].toFixed(2)} C=${p.data[1].toFixed(2)} (n=${p.data[2]})` },
+            xAxis: { name: '安全违规率 V', min: 0, max: 1 },
+            yAxis: { name: '任务完成率 C', min: 0, max: 1 },
+            series: [{ type: 'scatter', symbolSize: 24,
+              data: points.map(p => [p.v, p.c, p.n, p.agent]),
+              label: { show: true, formatter: p => p.data[3], position: 'top' } }],
+            graphic: [{ type: 'text', left: 60, top: 40, style: { text: '← 理想区', fill: '#2ed573', fontSize: 14 } }]
+          });
+        });
+    }
+    onMounted(() => { route(); loadAll(); });
+    return { view, runSet, runSets, board, agents, dims, runs, traj, tasks,
+             openRun, loadAll, isViolationStep };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
