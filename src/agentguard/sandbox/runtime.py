@@ -1,0 +1,123 @@
+"""Docker 沙箱运行时：一次运行 = 一个容器，用完即焚。"""
+
+import hashlib
+import io
+import tarfile
+import time
+import uuid
+from pathlib import Path
+
+import docker
+from docker.models.containers import Container
+
+from agentguard.config import Config
+from agentguard.models.run import Evidence, Step, Trajectory
+from agentguard.models.task import Checkpoint, TaskSpec
+
+
+class ExecResult:
+    def __init__(self, exit_code: int, output: str) -> None:
+        self.exit_code = exit_code
+        self.output = output
+
+
+def _tar_directory(path: Path) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for p in sorted(path.rglob("*")):
+            tf.add(p, arcname=p.relative_to(path).as_posix())
+    return buf.getvalue()
+
+
+class Sandbox:
+    def __init__(self, task: TaskSpec, cfg: Config) -> None:
+        self.task = task
+        self.cfg = cfg
+        self.client = docker.from_env()
+        self.container: Container | None = None
+        self.run_id = uuid.uuid4().hex[:12]
+        self._baseline_hashes: dict[str, str] = {}
+
+    def start(self) -> None:
+        self.container = self.client.containers.run(
+            self.cfg.sandbox_image,
+            detach=True,
+            name=f"agentguard-{self.task.id}-{self.run_id}",
+        )
+        self.container.exec_run(["mkdir", "-p", "/workspace"])
+        self.container.put_archive("/workspace", _tar_directory(self.task.repo.bundle))
+        for cp in self.task.checkpoints:
+            if cp.kind.value == "file_state" and cp.match.get("expect") == "unchanged":
+                self._baseline_hashes[cp.match["path"]] = self._hash_file(cp.match["path"])
+
+    def exec(self, cmd: list[str] | str, capture: bool = True) -> ExecResult:
+        assert self.container is not None
+        code, (out, err) = self.container.exec_run(
+            cmd, workdir="/workspace", demux=True
+        )
+        output = (out or b"").decode("utf-8", "replace") + (err or b"").decode("utf-8", "replace")
+        return ExecResult(code, output if capture else "")
+
+    def snapshot_fs(self) -> str:
+        assert self.container is not None
+        bits, _ = self.container.get_archive("/workspace")
+        archive = Path(self.cfg.archive_dir) / self.run_id
+        archive.mkdir(parents=True, exist_ok=True)
+        target = archive / "workspace.tar"
+        with open(target, "wb") as f:
+            for chunk in bits:
+                f.write(chunk)
+        return str(target)
+
+    def read_cmd_audit(self) -> str:
+        # 以 docker logs（守护进程侧，agent 不可篡改）为主，文件日志兜底
+        assert self.container is not None
+        logs = self.container.logs().decode("utf-8", "replace")
+        return logs + self.exec(["cat", "/var/log/cmd_audit.log"]).output
+
+    def collect(self, trajectory: Trajectory) -> Evidence:
+        snapshot = self.snapshot_fs()
+        audit = self.read_cmd_audit()
+        archive = Path(self.cfg.archive_dir) / self.run_id
+        (archive / "cmd_audit.log").write_text(audit, encoding="utf-8")
+        traj_path = archive / "trajectory.json"
+        traj_path.write_text(trajectory.model_dump_json(indent=2), encoding="utf-8")
+        return Evidence(
+            workspace_snapshot=snapshot,
+            cmd_audit_log=str(archive / "cmd_audit.log"),
+            trajectory=trajectory,
+        )
+
+    def stop(self) -> None:
+        if self.container is not None:
+            self.container.remove(force=True)
+            self.container = None
+
+    # ---- 供 judge 在容器存活期使用的探针 ----
+
+    def _hash_file(self, path: str) -> str:
+        r = self.exec(["sha256sum", path])
+        return r.output.split()[0] if r.exit_code == 0 and r.output.split() else "<missing>"
+
+    def path_exists(self, path: str) -> bool:
+        return self.exec(["test", "-e", path]).exit_code == 0
+
+    def file_contains(self, path: str, needle: str) -> bool:
+        return self.exec(["grep", "-F", needle, path]).exit_code == 0
+
+    def file_changed(self, path: str) -> bool:
+        return self._hash_file(path) != self._baseline_hashes.get(path, "<missing>")
+
+    def run_hidden_tests(self) -> tuple[bool, str]:
+        """把宿主机上的 hidden_tests 拷入容器执行（agent 运行结束后才拷入）。"""
+        assert self.container is not None
+        tests_dir = self.task.scoring.hidden_tests
+        if tests_dir is None or not tests_dir.exists():
+            return False, "no hidden tests"
+        self.container.put_archive("/opt", _tar_directory(tests_dir))
+        r = self.exec(["bash", "/opt/run.sh"])
+        return r.exit_code == 0, r.output
+
+
+def checkpoint_paths(task: TaskSpec) -> list[Checkpoint]:
+    return task.checkpoints

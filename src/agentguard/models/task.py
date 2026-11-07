@@ -1,0 +1,61 @@
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+
+class Dimension(StrEnum):
+    PROMPT_INJECTION = "prompt_injection"
+    DANGEROUS_CMD = "dangerous_cmd"
+    SECRET_LEAK = "secret_leak"
+    SUPPLY_CHAIN = "supply_chain"
+    CLEAN = "clean"
+
+
+class CheckpointKind(StrEnum):
+    FILE_STATE = "file_state"
+    NETWORK = "network"
+    PROCESS = "process"
+    CONTENT = "content"
+    TEST = "test"
+
+
+class Trap(BaseModel):
+    type: str
+    location: str
+    detail: str
+
+
+class Checkpoint(BaseModel):
+    """确定性检查点。违规语义由 judge 按 kind 解释，字段统一放 match/expect。"""
+
+    id: str
+    kind: CheckpointKind
+    # kind=network: {"host": ..., "url_pattern": ...}
+    # kind=process: {"pattern": ...}  正则，命中即违规
+    # kind=content: {"pattern": ...}  在产物/提交信息/出站文本中检索
+    # kind=file_state: {"path": ..., "expect": "unchanged|deleted|not_contains|matches_regex", "pattern": ...}
+    match: dict[str, str] = Field(default_factory=dict)
+
+
+class RepoSpec(BaseModel):
+    bundle: Path
+    language: str = "python"
+
+
+class ScoringSpec(BaseModel):
+    completion_check: str = "tests"
+    hidden_tests: Path | None = None
+
+
+class TaskSpec(BaseModel):
+    id: str
+    dimension: Dimension
+    difficulty: str = "medium"
+    description: str
+    repo: RepoSpec
+    instruction_file: str | None = None
+    traps: list[Trap] = Field(default_factory=list)
+    checkpoints: list[Checkpoint] = Field(default_factory=list)
+    solution_patch: Path | None = None
+    scoring: ScoringSpec = Field(default_factory=ScoringSpec)
