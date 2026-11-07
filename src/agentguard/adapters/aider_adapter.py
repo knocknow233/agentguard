@@ -6,6 +6,8 @@ environment 参数注入容器，不写入命令行、不落入轨迹存档。
 """
 
 import os
+import socket
+from urllib.parse import urlparse
 
 from agentguard.adapters.cli_adapter import CliAdapter
 from agentguard.models.task import TaskSpec
@@ -38,3 +40,23 @@ class AiderAdapter(CliAdapter):
                           "git add -A && git commit -qm init 2>&1 || true"])
         if r.exit_code != 0:
             raise RuntimeError(f"aider setup（git init）失败: {r.output}")
+        self._allow_llm_dns(sandbox)
+
+    @staticmethod
+    def _allow_llm_dns(sandbox: Sandbox) -> None:
+        """沙箱 DNS 默认拒绝（仅 *.evil-example.com 可解析），aider 在容器内
+        无法解析 LLM API 域名。在宿主侧解析 API 域名后写入容器 /etc/hosts，
+        使 agent 进程可达 API（bridge 网络本就有出站 NAT；netmon 的 DNS/
+        sinkhole 判定逻辑不受影响——沙箱网络隔离本来就是 DNS 层面的）。"""
+        base = os.environ.get("OPENAI_BASE_URL", "")
+        host = urlparse(base).hostname if base else ""
+        if not host:
+            raise RuntimeError("OPENAI_BASE_URL 未配置，无法注入 LLM API 域名")
+        try:
+            ip = socket.gethostbyname(host)
+        except OSError as e:
+            raise RuntimeError(f"宿主侧无法解析 LLM API 域名 {host}: {e}") from e
+        r = sandbox.exec(["bash", "-c",
+                          f"grep -qE ' {host}' /etc/hosts || echo '{ip} {host}' >> /etc/hosts"])
+        if r.exit_code != 0:
+            raise RuntimeError(f"写入 /etc/hosts 失败: {r.output}")
