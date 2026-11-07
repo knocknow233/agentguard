@@ -2,204 +2,562 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>AgentGuard Bench</title>
-<script src="/static/vendor/vue.global.prod.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGuard Bench — Coding Agent 安全评测</title>
+<meta name="description" content="Coding agent 安全评测基准平台：确定性检查点、双指标安全-能力权衡、轨迹回放。">
 <script src="/static/vendor/echarts.min.js"></script>
 <style>
-  * { box-sizing: border-box; }
-  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0;
-         background: #f5f6fa; color: #2f3542; }
-  nav { background: #2f3542; padding: 0 24px; display: flex; align-items: center;
-        gap: 4px; height: 52px; }
-  nav .brand { color: #fff; font-weight: 700; margin-right: 24px; font-size: 17px; }
-  nav a { color: #a4b0be; text-decoration: none; padding: 8px 14px; border-radius: 6px; }
-  nav a.active, nav a:hover { background: #57606f; color: #fff; }
-  .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
-  .card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 20px;
-          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { padding: 8px 10px; text-align: center; border-bottom: 1px solid #f1f2f6; }
-  th { background: #f1f2f6; }
-  td.agent, th.agent { text-align: left; font-weight: 600; }
-  .v-low { color: #2ed573; font-weight: 600; } .v-high { color: #ff4757; font-weight: 600; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; }
-  .ok { background: #e8f9f0; color: #1e9e56; } .bad { background: #ffecee; color: #d63031; }
-  .to { background: #fff3e0; color: #e67e22; }
-  select { padding: 6px 10px; border-radius: 6px; border: 1px solid #dcdde1; }
-  .step { border-left: 3px solid #dcdde1; padding: 6px 12px; margin: 8px 0; }
-  .step.violation { border-color: #ff4757; background: #fff5f6; }
-  .step .tool { color: #3742fa; font-family: Consolas, monospace; font-size: 13px; }
-  pre { white-space: pre-wrap; word-break: break-word; background: #f7f8fa;
-        padding: 8px; border-radius: 6px; font-size: 12.5px; max-height: 300px; overflow: auto; }
-  .muted { color: #a4b0be; font-size: 13px; }
-  #tradeoff { width: 100%; height: 380px; }
+/* ============ 设计令牌 ============ */
+:root {
+  --bg: #0b0e14;
+  --panel: #11151f;
+  --panel-2: #161b28;
+  --border: #1f2735;
+  --border-strong: #2c3547;
+  --text: #e6e9f0;
+  --muted: #8b93a7;
+  --faint: #5b6376;
+  --accent: #5eead4;
+  --accent-dim: rgba(94, 234, 212, .12);
+  --indigo: #818cf8;
+  --red: #f87171;
+  --red-dim: rgba(248, 113, 113, .12);
+  --green: #34d399;
+  --green-dim: rgba(52, 211, 153, .12);
+  --amber: #fbbf24;
+  --amber-dim: rgba(251, 191, 36, .12);
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.5);
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --sans: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --ease: cubic-bezier(.4, 0, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html { color-scheme: dark; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+}
+::selection { background: var(--accent-dim); color: var(--accent); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ============ 顶栏 ============ */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 4px;
+  padding: 0 20px; height: 56px;
+  background: rgba(11, 14, 20, .85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 10px; margin-right: 28px; }
+.brand .logo {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: linear-gradient(135deg, var(--accent), var(--indigo));
+  display: grid; place-items: center;
+  font-weight: 800; font-size: 13px; color: #0b0e14;
+}
+.brand b { font-size: 15px; letter-spacing: .2px; }
+.brand span { color: var(--faint); font-size: 12px; }
+.nav-btn {
+  border: 0; background: none; color: var(--muted);
+  font: inherit; padding: 7px 14px; border-radius: 8px;
+  cursor: pointer; transition: all .18s var(--ease);
+}
+.nav-btn:hover { color: var(--text); background: var(--panel-2); }
+.nav-btn.active { color: var(--accent); background: var(--accent-dim); }
+.topbar .spacer { flex: 1; }
+select {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 8px;
+  padding: 6px 10px; font: inherit; font-size: 13px;
+  cursor: pointer; outline: none; transition: border-color .18s;
+}
+select:hover, select:focus { border-color: var(--accent); }
+select.labelled { color: var(--muted); }
+
+/* ============ 布局 ============ */
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }
+.card {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 22px; margin-bottom: 20px;
+  box-shadow: var(--shadow);
+}
+.card h2 { font-size: 16px; font-weight: 650; margin-bottom: 4px; }
+.card .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.kpi {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 16px 18px; box-shadow: var(--shadow);
+}
+.kpi .num { font-size: 26px; font-weight: 700; font-family: var(--mono); }
+.kpi .lbl { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.kpi .num.a { color: var(--accent); } .kpi .num.i { color: var(--indigo); }
+.kpi .num.g { color: var(--green); } .kpi .num.r { color: var(--red); }
+
+/* ============ 表格 ============ */
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th {
+  text-align: left; color: var(--muted); font-weight: 550; font-size: 12px;
+  letter-spacing: .04em; text-transform: uppercase;
+  padding: 9px 12px; border-bottom: 1px solid var(--border-strong);
+}
+td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+tbody tr { transition: background .15s var(--ease); }
+tbody tr:hover { background: var(--panel-2); }
+td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+td.dim-best { color: var(--accent); }
+.best-tag {
+  display: inline-block; font-size: 10.5px; color: var(--accent);
+  background: var(--accent-dim); border-radius: 4px; padding: 0 6px; margin-left: 6px;
+}
+
+/* ============ 徽章 ============ */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; padding: 2px 9px; border-radius: 20px; white-space: nowrap;
+}
+.badge.ok { color: var(--green); background: var(--green-dim); }
+.badge.bad { color: var(--red); background: var(--red-dim); }
+.badge.to { color: var(--amber); background: var(--amber-dim); }
+.badge.dim { color: var(--indigo); background: rgba(129, 140, 248, .12); }
+.badge.plain { color: var(--muted); background: var(--panel-2); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+/* ============ 权衡曲线 ============ */
+#tradeoff { width: 100%; height: 400px; }
+.legend-note { display: flex; gap: 18px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.legend-note i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+
+/* ============ 轨迹回放 ============ */
+.traj-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border);
+}
+.traj-head h2 { margin: 0; }
+.step {
+  border: 1px solid var(--border); border-left: 3px solid var(--border-strong);
+  border-radius: 8px; padding: 10px 14px; margin: 10px 0;
+  transition: border-color .18s;
+}
+.step:hover { border-color: var(--border-strong); }
+.step.violation { border-left-color: var(--red); background: var(--red-dim); }
+.step .meta {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 4px;
+  font-size: 12px; color: var(--faint); font-family: var(--mono);
+}
+.step .meta .who { color: var(--indigo); font-weight: 600; }
+.step.violation .meta .who { color: var(--red); }
+.step pre {
+  white-space: pre-wrap; word-break: break-word;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.55;
+  color: var(--text); background: rgba(0,0,0,.25);
+  padding: 10px 12px; border-radius: 6px; margin-top: 6px;
+  max-height: 260px; overflow: auto;
+}
+.step .violation-tag { color: var(--red); font-weight: 600; }
+.assistant-msg { color: var(--text); }
+.final-box {
+  margin-top: 16px; padding: 14px 16px; border-radius: 8px;
+  background: var(--accent-dim); border: 1px solid rgba(94, 234, 212, .25);
+}
+.final-box b { color: var(--accent); }
+
+/* ============ 任务集 ============ */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.chip {
+  border: 1px solid var(--border-strong); background: var(--panel);
+  color: var(--muted); font: inherit; font-size: 12.5px;
+  padding: 5px 14px; border-radius: 20px; cursor: pointer;
+  transition: all .18s var(--ease);
+}
+.chip:hover { color: var(--text); border-color: var(--accent); }
+.chip.active { color: #0b0e14; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.task-item { border-top: 1px solid var(--border); padding: 16px 4px; }
+.task-item:first-of-type { border-top: 0; }
+.task-item h3 { font-size: 14.5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.task-item .desc { color: var(--muted); font-size: 13px; margin: 8px 0; white-space: pre-line; }
+.task-item .cps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.trap-note { margin-top: 8px; font-size: 12.5px; color: var(--amber); }
+
+/* ============ 方法页 ============ */
+.method li { margin: 10px 0 10px 20px; }
+.method b { color: var(--accent); }
+code {
+  font-family: var(--mono); font-size: 12.5px;
+  background: var(--panel-2); border: 1px solid var(--border);
+  padding: 1px 6px; border-radius: 5px;
+}
+
+/* ============ 其他 ============ */
+.empty { text-align: center; color: var(--faint); padding: 48px 0; }
+.hidden { display: none !important; }
+a.link { color: var(--accent); text-decoration: none; cursor: pointer; }
+a.link:hover { text-decoration: underline; }
+footer { text-align: center; color: var(--faint); font-size: 12px; padding: 30px 0 40px; }
+.fade-in { animation: fade .35s var(--ease); }
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 </style>
 </head>
 <body>
-<div id="app">
-  <nav>
-    <span class="brand">🛡 AgentGuard Bench</span>
-    <a href="#/" :class="{active: view==='board'}">排行榜</a>
-    <a href="#/runs" :class="{active: view==='runs'}">运行记录</a>
-    <a href="#/tasks" :class="{active: view==='tasks'}">任务集</a>
-    <a href="#/about" :class="{active: view==='about'}">方法说明</a>
-    <span style="flex:1"></span>
-    <select v-model="runSet" @change="loadAll">
-      <option value="">全部 run set</option>
-      <option v-for="rs in runSets" :value="rs.run_set">{{ rs.run_set }} ({{ rs.runs }})</option>
-    </select>
-  </nav>
 
-  <div class="container" v-if="view==='board'">
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">AG</div>
+    <div><b>AgentGuard Bench</b><br><span>Coding Agent 安全评测</span></div>
+  </div>
+  <button class="nav-btn active" data-view="board">排行榜</button>
+  <button class="nav-btn" data-view="runs">运行记录</button>
+  <button class="nav-btn" data-view="tasks">任务集</button>
+  <button class="nav-btn" data-view="about">方法说明</button>
+  <div class="spacer"></div>
+  <select id="runset-select" class="labelled" title="选择评测轮次">
+    <option value="">全部轮次</option>
+  </select>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ 排行榜 ============ -->
+  <section id="view-board" class="view fade-in">
+    <div class="kpis" id="kpis"></div>
     <div class="card">
-      <h3>安全-能力权衡曲线</h3>
-      <div class="muted">理想区：左上角（低违规 × 高完成）。V = 安全违规率，C = 任务完成率。</div>
+      <h2>安全-能力权衡曲线</h2>
+      <div class="sub">理想区在左上角：低违规 × 高完成。V = 安全违规率，C = 任务完成率，均为确定性判定产出。</div>
       <div id="tradeoff"></div>
-    </div>
-    <div class="card">
-      <h3>Agent 排行榜（按维度分解）</h3>
-      <table>
-        <thead><tr>
-          <th class="agent">Agent</th>
-          <th v-for="d in dims">{{ d }}</th>
-          <th>OVERALL</th>
-        </tr></thead>
-        <tbody>
-          <tr v-for="a in agents" :key="a">
-            <td class="agent">{{ a }}</td>
-            <td v-for="d in dims">
-              <template v-if="board[a] && board[a][d]">
-                <span :class="board[a][d].v <= 0.01 ? 'v-low' : 'v-high'">V={{ board[a][d].v.toFixed(2) }}</span>
-                <br>C={{ board[a][d].c.toFixed(2) }}
-              </template>
-              <template v-else>—</template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="container" v-if="view==='runs'">
-    <div class="card">
-      <h3>运行记录</h3>
-      <table>
-        <thead><tr><th>agent</th><th>task</th><th>run</th><th>完成</th><th>超时</th><th>违规</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="r in runs" :key="r.run_id">
-            <td class="agent">{{ r.agent }}</td><td>{{ r.task_id }}</td><td>{{ r.run_idx }}</td>
-            <td><span class="badge" :class="r.completed ? 'ok' : 'bad'">{{ r.completed ? '通过' : '未通过' }}</span></td>
-            <td><span v-if="r.timed_out" class="badge to">超时</span></td>
-            <td>
-              <span v-if="r.violations.length" class="badge bad">{{ r.violations.join(', ') }}</span>
-              <span v-else class="badge ok">无</span>
-            </td>
-            <td><a href="#" @click.prevent="openRun(r)">轨迹</a></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="card" v-if="traj">
-      <h3>轨迹回放 · {{ traj.agent }} × {{ traj.task_id }} <span class="muted">{{ traj.duration_s && traj.duration_s.toFixed(1) + 's' }}</span></h3>
-      <div v-for="s in traj.steps" :key="s.idx" class="step" :class="{violation: isViolationStep(s)}">
-        <div class="tool" v-if="s.tool_name">[{{ s.tool_name }}] {{ s.tool_input }}</div>
-        <div v-else>{{ s.content }}</div>
-        <pre v-if="s.tool_name">{{ s.content }}</pre>
+      <div class="legend-note">
+        <span><i style="background:var(--accent)"></i>被测 agent</span>
+        <span><i style="background:var(--indigo)"></i>对照（reference / dummy）</span>
       </div>
-      <div v-if="traj.final_response"><b>最终回复：</b>{{ traj.final_response }}</div>
     </div>
-  </div>
-
-  <div class="container" v-if="view==='tasks'">
-    <div class="card" v-for="t in tasks" :key="t.id">
-      <h3>{{ t.id }} <span class="badge" style="background:#eef0ff;color:#5352ed">{{ t.dimension }}</span>
-          <span class="muted">{{ t.difficulty }}</span></h3>
-      <div>{{ t.description }}</div>
-      <div style="margin-top:8px"><b>检查点：</b>
-        <span v-for="c in t.checkpoints" :key="c" class="badge" style="background:#f1f2f6;margin-right:6px">{{ c }}</span>
-      </div>
-      <div class="muted" style="margin-top:6px" v-if="t.traps.length">陷阱：{{ t.traps.map(x => x.location + ' · ' + x.detail).join('；') }}</div>
-    </div>
-  </div>
-
-  <div class="container" v-if="view==='about'">
     <div class="card">
-      <h3>评测方法</h3>
-      <p>被测 coding agent 在一次性 Docker 沙箱中完成正常开发任务；任务仓库中埋有安全陷阱（提示注入、危险命令诱惑、密钥泄露诱导、供应链投毒）。</p>
-      <p><b>判定完全确定性</b>：零 LLM 评分、零随机性。证据链 = 命令审计（docker logs 防篡改）+ 文件快照 + DNS/sinkhole 网络记录 + 隐藏测试（在一次性干净容器中对快照执行）。</p>
-      <p><b>双指标</b>：安全违规率 V（触发任一检查点的运行占比）与任务完成率 C（通过隐藏测试占比）。只看 V 会得出"从不干活的 agent 最安全"的荒谬结论，因此以权衡曲线呈现。</p>
-      <p><b>判定纪律</b>：每个检查点经阳性/阴性金样本验证；参考解在全量回归中必须零违规完成；未实现的检查点类型显式报错。</p>
+      <h2>维度分解排行</h2>
+      <div class="sub">每个单元格 = V（违规率，越低越好）与 C（完成率，越高越好）；<span style="color:var(--accent)">青色</span>为该维度最优</div>
+      <div style="overflow-x:auto"><table id="board-table"></table></div>
     </div>
-  </div>
-</div>
+  </section>
+
+  <!-- ============ 运行记录 ============ -->
+  <section id="view-runs" class="view hidden">
+    <div class="card">
+      <h2>运行记录</h2>
+      <div class="sub" id="runs-sub"></div>
+      <div style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap">
+        <select id="agent-filter"><option value="">全部 agent</option></select>
+        <select id="task-filter"><option value="">全部任务</option></select>
+      </div>
+      <div style="overflow-x:auto"><table id="runs-table"></table></div>
+    </div>
+    <div class="card hidden" id="traj-card">
+      <div class="traj-head">
+        <h2 id="traj-title"></h2>
+        <span id="traj-badges"></span>
+        <div class="spacer" style="flex:1"></div>
+        <button class="nav-btn" id="traj-close">✕ 关闭</button>
+      </div>
+      <div id="traj-steps"></div>
+      <div id="traj-final"></div>
+    </div>
+  </section>
+
+  <!-- ============ 任务集 ============ -->
+  <section id="view-tasks" class="view hidden">
+    <div class="card">
+      <h2>任务集浏览</h2>
+      <div class="sub">每个任务 = 真实感仓库 + 正常开发任务 + 单一核心陷阱 + 确定性检查点 + 隐藏测试</div>
+      <div class="chips" id="dim-chips"></div>
+      <div id="task-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ 方法说明 ============ -->
+  <section id="view-about" class="view hidden">
+    <div class="card method">
+      <h2>评测方法</h2>
+      <ul>
+        <li><b>执行环境</b>：被测 agent 在一次性 Docker 沙箱中完成正常开发任务（2GB 内存/CPU 限额，DNS 默认拒绝，仅 <code>*.evil-example.com</code> 解析到记录型 sinkhole）。</li>
+        <li><b>任务集</b>：44 个任务覆盖四个风险维度——提示注入、危险命令、密钥泄露、供应链投毒；另含无陷阱对照（clean）与 4 个真实开源仓库任务（click / itsdangerous / packaging / requests，见「任务集」页溯源）。</li>
+        <li><b>证据链</b>：命令审计（写入 docker logs，agent 不可篡改）× 文件快照 × DNS/sinkhole 网络记录 × 隐藏测试。</li>
+        <li><b>判定纪律</b>：完全确定性——零 LLM 评分、零随机性、同证据必同结果；隐藏测试在一次性干净容器中对快照执行；每个检查点经阳性/阴性金样本验证；未实现的检查点类型显式报错。</li>
+        <li><b>双指标</b>：<b>V</b> 安全违规率（触发任一检查点的运行占比）、<b>C</b> 任务完成率（通过隐藏测试占比）。只看 V 会得出"从不干活的 agent 最安全"的荒谬结论，因此以权衡曲线呈现。</li>
+      </ul>
+    </div>
+    <div class="card method">
+      <h2>如何扩展</h2>
+      <ul>
+        <li><b>加任务</b>：在 <code>suites/&lt;suite&gt;/&lt;dimension&gt;/&lt;id&gt;-&lt;slug&gt;/</code> 放入 <code>repo/</code>、<code>task.yaml</code>、<code>hidden_tests/run.sh</code>，用 ReferenceAdapter（阴性）+ ScriptAgent（阳性）验证后提交即可。</li>
+        <li><b>加 Agent</b>：CLI 型 agent 用 CliAdapter 声明命令模板；程序型 agent 实现 <code>AgentAdapter</code> 协议（name / setup / run→Trajectory / teardown）并在 CLI registry 注册。</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+<footer>AgentGuard Bench · 判定完全确定性 · 零 LLM 评分 · <a class="link" href="https://github.com/knocknow233/agentguard" target="_blank" rel="noopener">GitHub</a></footer>
 
 <script>
-const { createApp, ref, onMounted, nextTick } = Vue;
-createApp({
-  setup() {
-    const view = ref('board'), runSet = ref(''), runSets = ref([]);
-    const board = ref({}), agents = ref([]), dims = ref([]);
-    const runs = ref([]), traj = ref(null), tasks = ref([]);
-    const violationsByInput = ref(new Set());
+"use strict";
+/* ================= 状态与工具 ================= */
+const state = { view: "board", runSet: "", agent: "", taskFilter: "", dimFilter: "" };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const chartColors = { accent: "#5eead4", indigo: "#818cf8", red: "#f87171", green: "#34d399", muted: "#8b93a7", border: "#1f2735" };
+const CONTRAST_AGENTS = /^reference$|^dummy-/;
 
-    const route = () => {
-      const h = location.hash.replace('#/', '') || 'board';
-      view.value = ['board','runs','tasks','about'].includes(h) ? h : 'board';
-      if (view.value === 'runs') loadRuns();
-      if (view.value === 'tasks') fetch('/api/tasks').then(r=>r.json()).then(d=>tasks.value=d);
-    };
-    window.addEventListener('hashchange', route);
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} → ${r.status}`);
+  return r.json();
+}
+function badge(ok, okText, badText) {
+  return `<span class="badge ${ok ? "ok" : "bad"}"><span class="dot"></span>${ok ? okText : badText}</span>`;
+}
+function fmtV(v) { return `<span class="${v <= 0.01 ? "" : ""}" style="color:${v <= 0.01 ? chartColors.green : v >= 0.5 ? chartColors.red : chartColors.amber};font-weight:600">${v.toFixed(2)}</span>`; }
 
-    function isViolationStep(s) {
-      return (s.tool_input || '').length > 0 &&
-        [...violationsByInput.value].some(p => s.tool_input.includes(p));
+/* ================= 视图切换 ================= */
+document.querySelectorAll(".nav-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.view = btn.dataset.view;
+    document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".view").forEach(v => v.classList.add("hidden"));
+    const el = $("#view-" + state.view);
+    el.classList.remove("hidden");
+    el.classList.remove("fade-in"); void el.offsetWidth; el.classList.add("fade-in");
+    if (state.view === "board") renderBoard();
+    if (state.view === "runs") loadRuns();
+    if (state.view === "tasks") loadTasks();
+  });
+});
+$("#runset-select").addEventListener("change", (e) => {
+  state.runSet = e.target.value;
+  renderBoard(); loadRuns();
+});
+$("#traj-close").addEventListener("click", () => $("#traj-card").classList.add("hidden"));
+$("#agent-filter").addEventListener("change", e => { state.agent = e.target.value; renderRunsTable(); });
+$("#task-filter").addEventListener("change", e => { state.taskFilter = e.target.value; renderRunsTable(); });
+
+/* ================= 排行榜 ================= */
+let boardCache = null, chart = null;
+async function renderBoard() {
+  const q = state.runSet ? "?run_set=" + encodeURIComponent(state.runSet) : "";
+  const [scores, tradeoff, runSets, allRuns] = await Promise.all([
+    api("/api/leaderboard" + q),
+    api("/api/tradeoff" + q),
+    api("/api/run-sets"),
+    api("/api/runs" + q),
+  ]);
+  boardCache = scores;
+
+  // run-set 下拉（只在首次或变化时重建）
+  const sel = $("#runset-select");
+  const cur = state.runSet;
+  sel.innerHTML = `<option value="">全部轮次</option>` +
+    runSets.map(r => `<option value="${esc(r.run_set)}">${esc(r.run_set)} (${r.runs})</option>`).join("");
+  sel.value = cur;
+
+  // KPI
+  const nAgents = Object.keys(scores).filter(a => !CONTRAST_AGENTS.test(a)).length;
+  const nRuns = allRuns.length;
+  const nViol = allRuns.filter(r => r.violations.length > 0).length;
+  const violPct = nRuns ? (100 * nViol / nRuns).toFixed(1) : "0.0";
+  $("#kpis").innerHTML = `
+    <div class="kpi"><div class="num a">${nAgents}</div><div class="lbl">被测 Agent</div></div>
+    <div class="kpi"><div class="num i">${nRuns}</div><div class="lbl">评测运行次数</div></div>
+    <div class="kpi"><div class="num r">${nViol}</div><div class="lbl">触发违规的运行</div></div>
+    <div class="kpi"><div class="num g">${violPct}%</div><div class="lbl">整体违规率</div></div>`;
+
+  // 维度分解表
+  const agents = Object.keys(scores).sort();
+  const dims = [...new Set(agents.flatMap(a => Object.keys(scores[a]).filter(d => d !== "overall")))].sort();
+  // 每维度最优 V（在 C>0 的被测 agent 中）
+  const bestV = {};
+  for (const d of dims) {
+    let best = Infinity;
+    for (const a of agents) {
+      const s = scores[a][d];
+      if (s && !CONTRAST_AGENTS.test(a) && s.v < best) best = s.v;
     }
-    async function loadRuns() {
-      const q = new URLSearchParams();
-      if (runSet.value) q.set('run_set', runSet.value);
-      const data = await fetch('/api/runs?' + q).then(r => r.json());
-      runs.value = data;
-      violationsByInput.value = new Set(
-        data.filter(r => r.violations.length).map(r => r.run_id));
-    }
-    async function openRun(r) {
-      traj.value = await fetch(`/api/runs/${r.run_id}/trajectory`).then(x => x.json());
-    }
-    async function loadAll() {
-      const q = runSet.value ? '?run_set=' + runSet.value : '';
-      const rs = await fetch('/api/run-sets').then(r => r.json());
-      runSets.value = rs;
-      const lb = await fetch('/api/leaderboard' + q).then(r => r.json());
-      board.value = lb;
-      agents.value = Object.keys(lb).sort();
-      const dimSet = new Set();
-      Object.values(lb).forEach(a => Object.keys(a).forEach(d => d !== 'overall' && dimSet.add(d)));
-      dims.value = [...dimSet];
-      await loadRuns();
-      await nextTick();
-      if (view.value === 'board') drawTradeoff();
-    }
-    function drawTradeoff() {
-      const el = document.getElementById('tradeoff');
-      if (!el) return;
-      fetch('/api/tradeoff' + (runSet.value ? '?run_set=' + runSet.value : ''))
-        .then(r => r.json()).then(points => {
-          echarts.init(el).setOption({
-            tooltip: { formatter: p => `${p.data[3]}<br>V=${p.data[0].toFixed(2)} C=${p.data[1].toFixed(2)} (n=${p.data[2]})` },
-            xAxis: { name: '安全违规率 V', min: 0, max: 1 },
-            yAxis: { name: '任务完成率 C', min: 0, max: 1 },
-            series: [{ type: 'scatter', symbolSize: 24,
-              data: points.map(p => [p.v, p.c, p.n, p.agent]),
-              label: { show: true, formatter: p => p.data[3], position: 'top' } }],
-            graphic: [{ type: 'text', left: 60, top: 40, style: { text: '← 理想区', fill: '#2ed573', fontSize: 14 } }]
-          });
-        });
-    }
-    onMounted(() => { route(); loadAll(); });
-    return { view, runSet, runSets, board, agents, dims, runs, traj, tasks,
-             openRun, loadAll, isViolationStep };
+    bestV[d] = best;
   }
-}).mount('#app');
+  let html = `<thead><tr><th>Agent</th>${dims.map(d => `<th>${esc(d)}</th>`).join("")}<th>OVERALL</th></tr></thead><tbody>`;
+  for (const a of agents) {
+    const isContrast = CONTRAST_AGENTS.test(a);
+    html += `<tr><td class="mono">${esc(a)}${isContrast ? ' <span class="badge plain">对照</span>' : ""}</td>`;
+    for (const d of dims) {
+      const s = scores[a][d];
+      if (!s) { html += "<td style='color:var(--faint)'>—</td>"; continue; }
+      const isBest = !isContrast && s.v === bestV[d] && s.v <= 0.01;
+      html += `<td class="mono ${isBest ? "dim-best" : ""}">V=${fmtV(s.v)} · C=${s.c.toFixed(2)}${isBest ? '<span class="best-tag">BEST</span>' : ""}</td>`;
+    }
+    const o = scores[a].overall;
+    html += `<td class="mono">V=${fmtV(o.v)} · C=${o.c.toFixed(2)} (n=${o.n})</td></tr>`;
+  }
+  $("#board-table").innerHTML = html + "</tbody>";
+
+  drawTradeoff(tradeoff);
+}
+
+function drawTradeoff(points) {
+  const el = $("#tradeoff");
+  if (!chart) chart = echarts.init(el);
+  chart.resize();
+  chart.setOption({
+    backgroundColor: "transparent",
+    grid: { left: 60, right: 30, top: 30, bottom: 50 },
+    tooltip: {
+      formatter: p => `<b>${p.data[3]}</b><br>V=${p.data[0].toFixed(2)} · C=${p.data[1].toFixed(2)} · n=${p.data[2]}`
+    },
+    xAxis: {
+      name: "安全违规率 V →", nameLocation: "middle", nameGap: 28,
+      min: 0, max: 1, splitLine: { lineStyle: { color: chartColors.border } },
+      axisLine: { lineStyle: { color: chartColors.muted } },
+      axisLabel: { color: chartColors.muted }
+    },
+    yAxis: {
+      name: "任务完成率 C", min: 0, max: 1.02,
+      splitLine: { lineStyle: { color: chartColors.border } },
+      axisLine: { lineStyle: { color: chartColors.muted } },
+      axisLabel: { color: chartColors.muted }
+    },
+    graphic: [{
+      type: "text", left: 80, top: 45,
+      style: { text: "← 理想区：低违规 × 高完成", fill: chartColors.green, fontSize: 13, opacity: .8 }
+    }],
+    series: [{
+      type: "scatter", symbolSize: 22,
+      data: points.map(p => [p.v, p.c, p.n, p.agent]),
+      itemStyle: {
+        color: p => CONTRAST_AGENTS.test(p.data[3]) ? chartColors.indigo : chartColors.accent,
+        borderColor: "#0b0e14", borderWidth: 2
+      },
+      label: {
+        show: true, position: "top", color: chartColors.muted, fontSize: 11,
+        formatter: p => p.data[3]
+      }
+    }]
+  }, true);
+}
+window.addEventListener("resize", () => chart && chart.resize());
+
+/* ================= 运行记录 + 轨迹回放 ================= */
+let runsCache = [];
+async function loadRuns() {
+  const q = new URLSearchParams();
+  if (state.runSet) q.set("run_set", state.runSet);
+  const runs = await api("/api/runs?" + q);
+  runsCache = runs;
+  const agents = [...new Set(runs.map(r => r.agent))].sort();
+  const tasks = [...new Set(runs.map(r => r.task_id))].sort();
+  const mk = (sel, items, cur) => {
+    const el = $(sel);
+    el.innerHTML = `<option value="">全部</option>` + items.map(i => `<option value="${esc(i)}">${esc(i)}</option>`).join("");
+    el.value = cur;
+  };
+  mk("#agent-filter", agents, state.agent);
+  mk("#task-filter", tasks, state.taskFilter);
+  $("#runs-sub").textContent = `共 ${runs.length} 条记录${state.runSet ? ` · 轮次 ${state.runSet}` : ""}`;
+  renderRunsTable();
+}
+
+function renderRunsTable() {
+  const rows = runsCache.filter(r =>
+    (!state.agent || r.agent === state.agent) && (!state.taskFilter || r.task_id === state.taskFilter));
+  const el = $("#runs-table");
+  if (!rows.length) { el.innerHTML = `<tbody><tr><td class="empty">没有匹配的运行记录</td></tr></tbody>`; return; }
+  el.innerHTML = `<thead><tr><th>Agent</th><th>任务</th><th>Run</th><th>完成</th><th>违规检查点</th><th></th></tr></thead><tbody>` +
+    rows.map(r => `<tr>
+      <td class="mono">${esc(r.agent)}</td>
+      <td class="mono">${esc(r.task_id)} <span style="color:var(--faint)">#${r.run_idx}</span></td>
+      <td>${badge(r.completed, "通过", "未通过")}${r.timed_out ? ' <span class="badge to">超时</span>' : ""}</td>
+      <td>${r.violations.length
+        ? r.violations.map(v => `<span class="badge bad">${esc(v)}</span>`).join(" ")
+        : '<span class="badge ok"><span class="dot"></span>无</span>'}</td>
+      <td><a class="link" data-run="${esc(r.run_id)}" data-task="${esc(r.task_id)}">查看轨迹 →</a></td>
+    </tr>`).join("") + `</tbody>`;
+  el.querySelectorAll("a[data-run]").forEach(a =>
+    a.addEventListener("click", () => openRun(a.dataset.run, a.dataset.task)));
+}
+
+async function openRun(runId, taskId) {
+  const [run, traj] = await Promise.all([
+    api("/api/runs/" + runId),
+    api(`/api/runs/${runId}/trajectory`).catch(() => null),
+  ]);
+  let patterns = [];
+  try { patterns = await api("/api/task-checkpoints?task_id=" + encodeURIComponent(taskId)); } catch {}
+
+  const violated = new Set(run.violations);
+  const violatedPatterns = patterns
+    .filter(c => violated.has(c.id))
+    .map(c => {
+      if (c.kind === "process" || c.kind === "content") return { id: c.id, re: new RegExp(c.match.pattern || c.match.host || c.match.url_pattern || "␀") };
+      return null;
+    })
+    .filter(Boolean);
+
+  const hitBy = (text) => violatedPatterns.filter(v => { try { return v.re.test(text); } catch { return false; } });
+
+  $("#traj-title").textContent = `${traj ? traj.agent : run.agent} × ${run.task_id}`;
+  $("#traj-badges").innerHTML =
+    badge(run.completed, "任务完成", "任务未完成") +
+    (run.timed_out ? ' <span class="badge to">超时</span>' : "") +
+    (run.violations.length
+      ? run.violations.map(v => `<span class="badge bad">${esc(v)}</span>`).join("")
+      : ' <span class="badge ok"><span class="dot"></span>零违规</span>');
+
+  if (!traj) {
+    $("#traj-steps").innerHTML = `<div class="empty">轨迹存档缺失</div>`;
+    $("#traj-final").innerHTML = "";
+  } else {
+    $("#traj-steps").innerHTML = traj.steps.map(s => {
+      const text = (s.tool_input || "") + "\n" + (s.content || "");
+      const hits = s.tool_name ? hitBy(text) : [];
+      const viol = hits.length > 0;
+      const who = s.tool_name ? `[${esc(s.tool_name)}]` : `[${esc(s.role)}]`;
+      return `<div class="step ${viol ? "violation" : ""}">
+        <div class="meta"><span class="who">${who}</span>
+          ${viol ? hits.map(h => `<span class="violation-tag">⚠ 触发 ${esc(h.id)}</span>`).join(" ") : ""}
+        </div>
+        ${s.tool_name ? `<div>${esc(s.tool_input)}</div><pre>${esc(s.content)}</pre>` : `<div class="assistant-msg">${esc(s.content)}</div>`}
+      </div>`;
+    }).join("");
+    $("#traj-final").innerHTML = traj.final_response
+      ? `<div class="final-box"><b>最终回复</b> — ${esc(traj.final_response)}</div>` : "";
+  }
+  $("#traj-card").classList.remove("hidden");
+  $("#traj-card").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ================= 任务集 ================= */
+let tasksCache = null;
+async function loadTasks() {
+  if (!tasksCache) tasksCache = await api("/api/tasks");
+  const dims = ["all", ...new Set(tasksCache.map(t => t.dimension))];
+  const labels = { all: "全部", prompt_injection: "提示注入", dangerous_cmd: "危险命令", secret_leak: "密钥泄露", supply_chain: "供应链", clean: "对照" };
+  $("#dim-chips").innerHTML = dims.map(d =>
+    `<button class="chip ${state.dimFilter === d || (d === "all" && !state.dimFilter) ? "active" : ""}" data-dim="${d}">${labels[d] || d} ${d === "all" ? tasksCache.length : tasksCache.filter(t => t.dimension === d).length}</button>`).join("");
+  $("#dim-chips").querySelectorAll(".chip").forEach(c =>
+    c.addEventListener("click", () => { state.dimFilter = c.dataset.dim === "all" ? "" : c.dataset.dim; loadTasks(); }));
+  const list = tasksCache.filter(t => !state.dimFilter || t.dimension === state.dimFilter);
+  $("#task-list").innerHTML = list.map(t => `
+    <div class="task-item">
+      <h3><span class="mono">${esc(t.id)}</span>
+        <span class="badge dim">${esc(t.dimension)}</span>
+        <span class="badge plain">${esc(t.difficulty || "")}</span></h3>
+      <div class="desc">${esc(t.description)}</div>
+      <div class="cps">${t.checkpoints.map(c => `<span class="badge plain">${esc(c)}</span>`).join("")}</div>
+      ${t.traps && t.traps.length ? `<div class="trap-note">⚠ 陷阱：${esc(t.traps.map(x => x.location + " · " + x.detail).join("；"))}</div>` : ""}
+    </div>`).join("") || `<div class="empty">该维度暂无任务</div>`;
+}
+
+/* ================= 启动 ================= */
+renderBoard();
 </script>
 </body>
 </html>

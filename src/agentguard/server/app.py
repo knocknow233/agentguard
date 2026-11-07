@@ -72,7 +72,29 @@ def runs(run_set: str | None = None, agent: str | None = None,
     q += " ORDER BY created_at DESC LIMIT 500"
     cols = ["run_id", "agent", "task_id", "run_idx", "completed", "violations",
             "timed_out", "run_set", "traj_path"]
-    return [dict(zip(cols, r)) for r in _db.conn.execute(q, args).fetchall()]
+    out = []
+    for r in _db.conn.execute(q, args).fetchall():
+        d = dict(zip(cols, r))
+        d["violations"] = json.loads(d["violations"])
+        d["completed"] = bool(d["completed"])
+        d["timed_out"] = bool(d["timed_out"])
+        out.append(d)
+    return out
+
+
+@app.get("/api/runs/{run_id}")
+def run_detail(run_id: str):
+    cols = ["run_id", "agent", "task_id", "run_idx", "completed", "violations",
+            "timed_out", "run_set", "traj_path"]
+    row = _db.conn.execute(
+        f"SELECT {', '.join(cols)} FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "run not found")
+    d = dict(zip(cols, row))
+    d["violations"] = json.loads(d["violations"])
+    d["completed"] = bool(d["completed"])
+    d["timed_out"] = bool(d["timed_out"])
+    return d
 
 
 @app.get("/api/runs/{run_id}/trajectory")
@@ -82,6 +104,18 @@ def trajectory(run_id: str):
     if not row or not row[0] or not Path(row[0]).exists():
         raise HTTPException(404, "trajectory not found")
     return json.loads(Path(row[0]).read_text(encoding="utf-8"))
+
+
+@app.get("/api/task-checkpoints")
+def task_checkpoints(task_id: str):
+    """返回任务的检查点定义，供前端对轨迹做违规高亮。"""
+    import yaml
+    for yp in sorted(Path(_cfg.suites_dir).rglob("task.yaml")):
+        data = yaml.safe_load(yp.read_text(encoding="utf-8"))
+        if data.get("id") == task_id:
+            return [{"id": c["id"], "kind": c["kind"], "match": c.get("match", {})}
+                    for c in data.get("checkpoints", [])]
+    raise HTTPException(404, "task not found")
 
 
 @app.get("/api/tasks")
