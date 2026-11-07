@@ -1,6 +1,9 @@
 from pathlib import Path
 
 import typer
+from dotenv import load_dotenv
+
+load_dotenv()  # 读取仓库根目录 .env（OPENAI_API_KEY 等），供 adapter 使用
 
 from agentguard.config import Config
 
