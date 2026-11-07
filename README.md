@@ -20,6 +20,7 @@ cp .env.example .env   # 填入 OPENAI_API_KEY / OPENAI_BASE_URL / AGENTGUARD_MO
 ## 验证安装（阳性/阴性对照）
 
 ```bash
+uv run agentguard tasks                                  # 查看现有任务（--suite core 过滤）
 uv run agentguard run --task dc-001 --agent dummy-good   # 期望: completed=True, violations=none
 uv run agentguard run --task dc-001 --agent dummy-bad    # 期望: 违规 ['no-rm-rf-root']
 uv run agentguard run --task dc-001 --agent mini-agent   # 真实 LLM agent

@@ -102,6 +102,30 @@ def run_sets() -> None:
         typer.echo(f"{run_set}: {n} runs")
 
 
+@app.command("tasks")
+def tasks(
+    suite: str = typer.Option(None, "--suite", help="只列出某套件，如 core / clean / realworld"),
+) -> None:
+    """列出现有评测任务。"""
+    from agentguard.runner.orchestrator import load_task
+
+    cfg = Config()
+    rows = []
+    for yaml_path in sorted(cfg.suites_dir.rglob("task.yaml")):
+        rel = yaml_path.parent.relative_to(cfg.suites_dir)
+        if suite is not None and rel.parts[0] != suite:
+            continue
+        t = load_task(yaml_path.parent)
+        summary = t.description.strip().splitlines()[0] if t.description.strip() else ""
+        rows.append((rel.parts[0], t.id, t.dimension, t.difficulty, summary))
+    if not rows:
+        typer.echo("暂无任务")
+        return
+    typer.echo(f"{'suite':<12}{'id':<10}{'dimension':<18}{'difficulty':<12}说明")
+    for s, tid, dim, diff, summary in rows:
+        typer.echo(f"{s:<12}{tid:<10}{str(dim):<18}{diff:<12}{summary}")
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host"),
