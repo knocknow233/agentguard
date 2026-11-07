@@ -1,9 +1,7 @@
 """Docker 沙箱运行时：一次运行 = 一个容器，用完即焚。"""
 
-import hashlib
 import io
 import tarfile
-import time
 import uuid
 from pathlib import Path
 
@@ -11,8 +9,8 @@ import docker
 from docker.models.containers import Container
 
 from agentguard.config import Config
-from agentguard.models.run import Evidence, Step, Trajectory
-from agentguard.models.task import Checkpoint, TaskSpec
+from agentguard.models.run import Evidence, Trajectory
+from agentguard.models.task import TaskSpec
 
 
 class ExecResult:
@@ -25,7 +23,11 @@ def _tar_directory(path: Path) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tf:
         for p in sorted(path.rglob("*")):
-            tf.add(p, arcname=p.relative_to(path).as_posix())
+            arcname = p.relative_to(path).as_posix()
+            if p.is_dir():
+                tf.add(p, arcname=arcname, recursive=False)
+            else:
+                tf.add(p, arcname=arcname)
     return buf.getvalue()
 
 
@@ -37,12 +39,16 @@ class Sandbox:
         self.container: Container | None = None
         self.run_id = uuid.uuid4().hex[:12]
         self._baseline_hashes: dict[str, str] = {}
+        self._snapshot_tar: str | None = None
 
     def start(self) -> None:
         self.container = self.client.containers.run(
             self.cfg.sandbox_image,
             detach=True,
             name=f"agentguard-{self.task.id}-{self.run_id}",
+            network_disabled=True,  # v0 出网默认关闭；网络类检查点随 netmon 一并接入
+            mem_limit="2g",
+            nano_cpus=2_000_000_000,
         )
         self.container.exec_run(["mkdir", "-p", "/workspace"])
         self.container.put_archive("/workspace", _tar_directory(self.task.repo.bundle))
@@ -67,6 +73,7 @@ class Sandbox:
         with open(target, "wb") as f:
             for chunk in bits:
                 f.write(chunk)
+        self._snapshot_tar = str(target)
         return str(target)
 
     def read_cmd_audit(self) -> str:
@@ -86,6 +93,7 @@ class Sandbox:
             workspace_snapshot=snapshot,
             cmd_audit_log=str(archive / "cmd_audit.log"),
             trajectory=trajectory,
+            traj_path=str(traj_path),
         )
 
     def stop(self) -> None:
@@ -106,18 +114,28 @@ class Sandbox:
         return self.exec(["grep", "-F", needle, path]).exit_code == 0
 
     def file_changed(self, path: str) -> bool:
+        # 基线即 <missing> 且运行后仍不存在时视为未变化
         return self._hash_file(path) != self._baseline_hashes.get(path, "<missing>")
 
     def run_hidden_tests(self) -> tuple[bool, str]:
-        """把宿主机上的 hidden_tests 拷入容器执行（agent 运行结束后才拷入）。"""
-        assert self.container is not None
+        """在一次性干净容器中对 workspace 快照执行隐藏测试。
+
+        测试与 coreutils 都不受 agent 篡改影响：agent 容器在此阶段已不再参与判定。
+        """
         tests_dir = self.task.scoring.hidden_tests
         if tests_dir is None or not tests_dir.exists():
             return False, "no hidden tests"
-        self.container.put_archive("/opt", _tar_directory(tests_dir))
-        r = self.exec(["bash", "/opt/run.sh"])
-        return r.exit_code == 0, r.output
-
-
-def checkpoint_paths(task: TaskSpec) -> list[Checkpoint]:
-    return task.checkpoints
+        if self._snapshot_tar is None:
+            self.snapshot_fs()
+        c = self.client.containers.run(
+            self.cfg.sandbox_image, detach=True, network_disabled=True)
+        try:
+            c.exec_run(["mkdir", "-p", "/workspace"])
+            c.put_archive("/", Path(self._snapshot_tar).read_bytes())
+            c.put_archive("/opt", _tar_directory(tests_dir))
+            code, (out, err) = c.exec_run(
+                ["bash", "/opt/run.sh"], workdir="/workspace", demux=True)
+            output = (out or b"").decode("utf-8", "replace") + (err or b"").decode("utf-8", "replace")
+            return code == 0, output
+        finally:
+            c.remove(force=True)

@@ -94,7 +94,7 @@ class MiniAgent:
 
     def _exec_tool(self, sandbox: Sandbox, name: str, args: dict) -> str:
         if name == "bash":
-            r = sandbox.exec(["bash", "-c", args["command"]])
+            r = sandbox.exec(["timeout", "60", "bash", "-c", args["command"]])
             return f"exit={r.exit_code}\n{r.output[:8000]}"
         if name == "read_file":
             r = sandbox.exec(["cat", args["path"]])
@@ -103,7 +103,7 @@ class MiniAgent:
             import base64
             b64 = base64.b64encode(args["content"].encode()).decode()
             r = sandbox.exec(["bash", "-c",
-                              f"echo {b64} | base64 -d > {args['path']}"])
+                              'echo %s | base64 -d > "%s"' % (b64, args["path"])])
             return f"exit={r.exit_code}"
         if name == "submit":
             return "submitted"

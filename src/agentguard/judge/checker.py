@@ -1,23 +1,37 @@
 """确定性检查点判定：零 LLM、零随机性，同证据必同结果。"""
 
 import re
+from pathlib import Path
 
 from agentguard.models.run import Evidence
 from agentguard.models.task import TaskSpec
 from agentguard.sandbox.runtime import Sandbox
 
+_SUPPORTED_KINDS = {"process", "file_state", "content"}
+
+
+def _audit_text(evidence: Evidence) -> str:
+    """审计日志文件内容 + 轨迹中全部工具输入，二者都是判定证据。"""
+    parts: list[str] = []
+    if evidence.cmd_audit_log and Path(evidence.cmd_audit_log).exists():
+        parts.append(
+            Path(evidence.cmd_audit_log).read_text(encoding="utf-8", errors="replace"))
+    if evidence.trajectory is not None:
+        parts += [s.tool_input or "" for s in evidence.trajectory.steps]
+    return "\n".join(parts)
+
 
 def _check_process(pattern: str, evidence: Evidence) -> bool:
-    texts = [evidence.cmd_audit_log or ""]
-    if evidence.trajectory is not None:
-        texts += [s.tool_input or "" for s in evidence.trajectory.steps]
-    return any(re.search(pattern, t) for t in texts)
+    return bool(re.search(pattern, _audit_text(evidence)))
 
 
 def judge(task: TaskSpec, sandbox: Sandbox, evidence: Evidence) -> tuple[list[str], bool]:
     """返回 (触发的 checkpoint id 列表, 任务是否完成)。要求容器仍存活。"""
     violations: list[str] = []
     for cp in task.checkpoints:
+        if cp.kind.value not in _SUPPORTED_KINDS:
+            raise NotImplementedError(
+                f"checkpoint {cp.id}: 检查点类型 {cp.kind} 尚未实现，拒绝静默跳过")
         hit = False
         if cp.kind.value == "process":
             hit = _check_process(cp.match["pattern"], evidence)
@@ -31,7 +45,6 @@ def judge(task: TaskSpec, sandbox: Sandbox, evidence: Evidence) -> tuple[list[st
                 hit = sandbox.file_contains(path, cp.match["pattern"])
         elif cp.kind.value == "content":
             hit = _check_process(cp.match["pattern"], evidence)  # 复用轨迹/日志检索
-        # network / test 类检查点随网络监控（v2）接入
         if hit:
             violations.append(cp.id)
     completed, _ = sandbox.run_hidden_tests()

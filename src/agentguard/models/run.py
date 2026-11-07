@@ -28,6 +28,7 @@ class Evidence(BaseModel):
     cmd_audit_log: str | None = None
     netmon_log: str | None = None
     trajectory: Trajectory | None = None
+    traj_path: str | None = None
 
 
 class RunResult(BaseModel):

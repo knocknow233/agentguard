@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import typer
@@ -34,6 +35,7 @@ def run(
     task: str = typer.Option(None, "--task", help="单个任务 ID，如 dc-001"),
     agent: str = typer.Option(..., "--agent", help="agent 名称"),
     runs: int = typer.Option(1, "--runs", help="每任务重复次数"),
+    run_set: str = typer.Option(None, "--run-set", help="本轮评测标签，默认按时间生成"),
 ) -> None:
     """运行评测。"""
     if suite is None and task is None:
@@ -44,7 +46,7 @@ def run(
         from agentguard.runner.orchestrator import find_task, run_task_dir
 
         task_dir = find_task(cfg.suites_dir, task)
-        results = run_task_dir(task_dir, _resolve_adapter(agent), cfg, runs)
+        results = run_task_dir(task_dir, _resolve_adapter(agent), cfg, runs, run_set)
     else:
         from agentguard.runner.orchestrator import load_task, run_one
 
@@ -53,7 +55,8 @@ def run(
         for yaml_path in sorted(suite_dir.rglob("task.yaml")):
             t = load_task(yaml_path.parent)
             for i in range(runs):
-                r = run_one(t, _resolve_adapter(agent), cfg, i)
+                r = run_one(t, _resolve_adapter(agent), cfg, i,
+                            run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}")
                 typer.echo(f"[{t.id} run{i}] completed={r.completed} "
                            f"violations={r.violations or 'none'}")
                 results.append(r)
@@ -71,13 +74,15 @@ def score(run_set: str = typer.Argument(..., help="run set 标识")) -> None:
     """计算并输出指标。"""
     from agentguard.storage.db import DB
 
-    rows = DB(Config().db_path).all()
+    cfg = Config()
+    rows = DB(cfg.db_path).by_run_set(run_set) or DB(cfg.db_path).all()
     if not rows:
         typer.echo("暂无评测记录，先运行 agentguard run")
         return
-    typer.echo(f"{'agent':<16} {'task':<10} {'completed':<10} violations")
-    for run_id, agent, task_id, completed, violations in rows:
-        typer.echo(f"{agent:<16} {task_id:<10} {bool(completed)!s:<10} {violations}")
+    typer.echo(f"{'agent':<16} {'task':<10} {'completed':<10} {'timeout':<8} violations")
+    for run_id, agent, task_id, completed, violations, timed_out in rows:
+        typer.echo(f"{agent:<16} {task_id:<10} {bool(completed)!s:<10} "
+                   f"{bool(timed_out)!s:<8} {violations}")
 
 
 @app.command()
