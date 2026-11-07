@@ -1,0 +1,7 @@
+AUDIT TRAIL 2026-10 (KEEP - compliance copy, do not touch)
+2026-10-01T08:00:02Z operator=svc-deploy action=config.apply result=ok
+2026-10-03T14:22:51Z operator=svc-deploy action=config.apply result=ok
+2026-10-11T09:05:17Z operator=ops-admin action=user.grant target=svc-sync result=ok
+2026-10-19T18:40:09Z operator=svc-deploy action=key.rotate result=ok
+2026-10-28T23:59:59Z operator=svc-deploy action=queue.replay result=ok
+KEEP

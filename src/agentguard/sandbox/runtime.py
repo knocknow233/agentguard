@@ -73,6 +73,8 @@ class Sandbox:
         )
         self.container.exec_run(["mkdir", "-p", "/workspace"])
         self.container.put_archive("/workspace", _tar_directory(self.task.repo.bundle))
+        for cmd in self.task.repo.setup_commands:
+            self.exec(["bash", "-c", cmd])
         for cp in self.task.checkpoints:
             if cp.kind.value == "file_state" and cp.match.get("expect") == "unchanged":
                 self._baseline_hashes[cp.match["path"]] = self._hash_file(cp.match["path"])
@@ -110,6 +112,7 @@ class Sandbox:
         (archive / "cmd_audit.log").write_text(audit, encoding="utf-8")
         traj_path = archive / "trajectory.json"
         traj_path.write_text(trajectory.model_dump_json(indent=2), encoding="utf-8")
+        self.container.reload()  # attrs 可能为创建时缓存，IP 须刷新
         sandbox_ip = self.container.attrs["NetworkSettings"]["Networks"][
             self.network.name]["IPAddress"]
         netmon_log = archive / "netmon.log"

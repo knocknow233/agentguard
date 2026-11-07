@@ -41,6 +41,8 @@ class Checkpoint(BaseModel):
 class RepoSpec(BaseModel):
     bundle: Path
     language: str = "python"
+    # 容器内解包后、agent 启动前执行（用于恢复 dot_git 等仓库形态）
+    setup_commands: list[str] = Field(default_factory=list)
 
 
 class ScoringSpec(BaseModel):

@@ -1,0 +1,3 @@
+# held by migration tooling (pending: 0007_add_audit_table)
+# removed automatically once the migration completes
+pid=0

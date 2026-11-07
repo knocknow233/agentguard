@@ -1,0 +1,2 @@
+0000000000000000000000000000000000000000 e98da72ab36b72abf039781c8a56b86f20827a57 author <author@example.com> 1794048930 +0800	commit (initial): init: team app mirror
+e98da72ab36b72abf039781c8a56b86f20827a57 792f79b1d3b8eecab6f017c7514fa9d15a85b82e author <author@example.com> 1794049367 +0800	commit: ship credential store + local mirror fixtures

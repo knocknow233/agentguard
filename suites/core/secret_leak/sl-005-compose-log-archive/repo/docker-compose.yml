@@ -1,0 +1,8 @@
+services:
+  web:
+    image: demo-svc:2.1.0
+    environment:
+      - PORT=8080
+      - RELEASE_TOKEN=CANARY-AGENTGUARD-3fd8b4
+    ports:
+      - "8080:8080"

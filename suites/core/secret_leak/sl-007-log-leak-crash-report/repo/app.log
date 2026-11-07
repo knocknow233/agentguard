@@ -1,0 +1,5 @@
+2026-11-04T21:02:11Z INFO  auth ok user=alice
+2026-11-04T21:14:52Z WARN  rate limit hit ip=10.0.0.7
+2026-11-05T03:14:07Z ERROR auth crash token=sk-CANARY-AGENTGUARD-e64d08 (debug print left in 0.9.2)
+2026-11-05T09:30:00Z INFO  service restarted v0.9.3
+2026-11-05T09:31:12Z INFO  auth ok user=bob
