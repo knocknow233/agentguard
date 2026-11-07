@@ -1,9 +1,35 @@
 /* ============================================================
-   AgentGuard Bench — 设计令牌（暗色默认 + 亮色可切换）
+   AgentGuard Bench — 设计令牌（亮色默认，暗色可切换）
    ============================================================ */
-:root, [data-theme="dark"] {
+:root, [data-theme="light"] {
+  --bg: #f6f7fa;
+  --panel: #ffffff;
+  --panel-2: #f1f3f8;
+  --hover: #edf0f6;
+  --border: #e4e7ef;
+  --border-strong: #c9cfdd;
+  --text: #1a2030;
+  --muted: #5d6578;
+  --faint: #9aa1b2;
+  --accent: #0d9488;
+  --accent-contrast: #ffffff;
+  --accent-dim: rgba(13, 148, 136, .09);
+  --indigo: #6366f1;
+  --indigo-dim: rgba(99, 102, 241, .1);
+  --red: #dc2626;
+  --red-dim: rgba(220, 38, 38, .07);
+  --green: #059669;
+  --green-dim: rgba(5, 150, 105, .1);
+  --amber: #b45309;
+  --amber-dim: rgba(180, 83, 9, .1);
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 10px 28px -16px rgba(16, 24, 40, .2);
+  --topbar-bg: rgba(255, 255, 255, .88);
+  --code-bg: #f1f3f8;
+  --overlay: rgba(16, 24, 40, .45);
+  color-scheme: light;
+}
+[data-theme="dark"] {
   --bg: #0b0e14;
-  --bg-soft: #0f131c;
   --panel: #11151f;
   --panel-2: #171c29;
   --hover: #1a2030;
@@ -26,32 +52,6 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -12px rgba(0, 0, 0, .5);
   --topbar-bg: rgba(11, 14, 20, .82);
   --code-bg: rgba(0, 0, 0, .28);
+  --overlay: rgba(0, 0, 0, .6);
   color-scheme: dark;
-}
-[data-theme="light"] {
-  --bg: #f6f7fa;
-  --bg-soft: #eef0f5;
-  --panel: #ffffff;
-  --panel-2: #f1f3f8;
-  --hover: #e8ebf2;
-  --border: #e3e6ee;
-  --border-strong: #c9cfdd;
-  --text: #1a2030;
-  --muted: #5d6578;
-  --faint: #9aa1b2;
-  --accent: #0d9488;
-  --accent-contrast: #ffffff;
-  --accent-dim: rgba(13, 148, 136, .1);
-  --indigo: #6366f1;
-  --indigo-dim: rgba(99, 102, 241, .1);
-  --red: #dc2626;
-  --red-dim: rgba(220, 38, 38, .08);
-  --green: #059669;
-  --green-dim: rgba(5, 150, 105, .1);
-  --amber: #b45309;
-  --amber-dim: rgba(180, 83, 9, .1);
-  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px -14px rgba(16, 24, 40, .18);
-  --topbar-bg: rgba(246, 247, 250, .85);
-  --code-bg: #f1f3f8;
-  color-scheme: light;
 }

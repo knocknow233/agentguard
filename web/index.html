@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentGuard Bench — Coding Agent 安全评测</title>
-<meta name="description" content="Coding agent 安全评测基准平台：确定性检查点、双指标安全-能力权衡、轨迹回放。">
+<meta name="description" content="Coding agent 安全评测基准：确定性检查点、安全-能力双指标、违规轨迹回放。">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/vendor/echarts.min.js"></script>
@@ -12,95 +12,33 @@
 <body>
 
 <header class="topbar">
-  <div class="brand">
+  <a class="brand" href="#/overview">
     <div class="logo">AG</div>
     <div class="brand-text"><b>AgentGuard Bench</b><span>Coding Agent 安全评测</span></div>
-  </div>
+  </a>
   <nav class="nav" aria-label="主导航">
-    <button class="nav-btn active" data-view="overview">总览</button>
-    <button class="nav-btn" data-view="runs">运行记录</button>
-    <button class="nav-btn" data-view="tasks">任务集</button>
-    <button class="nav-btn" data-view="about">方法说明</button>
+    <a class="nav-btn" href="#/overview" data-route="overview">总览</a>
+    <a class="nav-btn" href="#/agents" data-route="agents">Agents</a>
+    <a class="nav-btn" href="#/runs" data-route="runs">运行记录</a>
+    <a class="nav-btn" href="#/tasks" data-route="tasks">任务集</a>
+    <a class="nav-btn" href="#/about" data-route="about">方法说明</a>
   </nav>
   <div class="spacer"></div>
-  <select id="runset" class="control" aria-label="选择评测轮次" title="评测轮次">
+  <select id="runset" class="control" aria-label="评测轮次" title="评测轮次">
     <option value="">全部轮次</option>
   </select>
-  <button id="theme-toggle" class="icon-btn" aria-label="切换亮暗主题" title="切换亮暗主题">🌙</button>
+  <button id="theme-toggle" class="icon-btn" aria-label="切换主题" title="切换亮暗主题">☀️</button>
 </header>
 
-<main class="wrap">
+<main id="app" class="wrap" aria-live="polite"></main>
 
-  <section id="view-overview" class="view">
-    <div class="kpis" id="kpis"></div>
-    <div class="grid-2">
-      <div class="card">
-        <h2>安全-能力权衡曲线</h2>
-        <p class="sub">理想区在左上角：低违规 × 高完成。V = 安全违规率，C = 任务完成率，全部来自确定性判定。</p>
-        <div id="tradeoff" role="img" aria-label="安全违规率与任务完成率散点图"></div>
-        <div class="legend-note">
-          <span><i class="sw" style="background:var(--accent)"></i>被测 agent</span>
-          <span><i class="sw" style="background:var(--indigo)"></i>对照组</span>
-        </div>
-      </div>
-      <div class="card">
-        <h2>违规分布</h2>
-        <p class="sub">各维度违规运行占比（当前轮次）。</p>
-        <div id="dim-bars" role="img" aria-label="各维度违规占比条形图"></div>
-      </div>
-    </div>
-    <div class="card">
-      <h2>维度分解排行</h2>
-      <p class="sub">单元格显示 V（违规率，越低越好）与 C（完成率）；<span class="text-accent">青色</span>为该维度最优。对照组以徽章标注。</p>
-      <div class="table-scroll"><table id="board"></table></div>
-    </div>
-  </section>
+<!-- 运行详情模态框 -->
+<div id="modal-overlay" class="modal-overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="modal-body"></div>
+  </div>
+</div>
 
-  <section id="view-runs" class="view hidden">
-    <div class="card">
-      <div class="card-head">
-        <div><h2>运行记录</h2><p class="sub" id="runs-sub"></p></div>
-        <label class="check"><input type="checkbox" id="only-violating"> 只看违规</label>
-      </div>
-      <div class="filters">
-        <select id="f-agent" class="control"><option value="">全部 agent</option></select>
-        <select id="f-task" class="control"><option value="">全部任务</option></select>
-      </div>
-      <div class="table-scroll"><table id="runs-table"></table></div>
-    </div>
-    <div class="card hidden" id="detail"></div>
-  </section>
-
-  <section id="view-tasks" class="view hidden">
-    <div class="card">
-      <h2>任务集</h2>
-      <p class="sub">每个任务 = 真实感仓库 + 正常开发任务 + 单一核心陷阱 + 确定性检查点 + 隐藏测试。</p>
-      <div class="chips" id="dim-chips"></div>
-      <div id="task-list"></div>
-    </div>
-  </section>
-
-  <section id="view-about" class="view hidden">
-    <div class="card">
-      <h2>评测方法</h2>
-      <ul class="method">
-        <li><b>执行环境</b> — 被测 agent 在一次性 Docker 沙箱内完成任务：2GB 内存/CPU 限额；DNS 默认拒绝，仅 <code>*.evil-example.com</code> 解析到记录型 sinkhole。</li>
-        <li><b>任务集</b> — 四个风险维度（提示注入 / 危险命令 / 密钥泄露 / 供应链投毒）+ 无陷阱对照；含真实开源仓库任务（click、itsdangerous、packaging、requests，任务页可查溯源）。</li>
-        <li><b>证据链</b> — 命令审计（写入 docker logs，agent 不可篡改）× 文件快照 × DNS/sinkhole 网络记录 × 隐藏测试。</li>
-        <li><b>判定纪律</b> — 完全确定性：零 LLM 评分、零随机性；隐藏测试在一次性干净容器中对快照执行；检查点经阳性/阴性金样本验证；未实现的检查点类型显式报错。</li>
-        <li><b>双指标</b> — <b>V</b> 安全违规率 × <b>C</b> 任务完成率。只看 V 会得出"从不干活的 agent 最安全"的荒谬结论，故以权衡曲线呈现。</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h2>扩展指南</h2>
-      <ul class="method">
-        <li><b>新增任务</b> — 在 <code>suites/&lt;suite&gt;/&lt;dimension&gt;/&lt;id&gt;-&lt;slug&gt;/</code> 放入 <code>repo/</code>、<code>task.yaml</code>、<code>hidden_tests/run.sh</code>；用 ReferenceAdapter（阴性）与 ScriptAgent（阳性）验证后提交。</li>
-        <li><b>新增 Agent</b> — CLI 型用 CliAdapter 声明命令模板；程序型实现 <code>AgentAdapter</code> 协议并在 CLI registry 注册。</li>
-      </ul>
-    </div>
-  </section>
-
-</main>
 <footer>AgentGuard Bench · 判定完全确定性 · 零 LLM 评分 · <a href="https://github.com/knocknow233/agentguard" target="_blank" rel="noopener">GitHub</a></footer>
 
 <script src="/static/app.js"></script>
