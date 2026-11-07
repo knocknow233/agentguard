@@ -48,6 +48,12 @@ class ScoringSpec(BaseModel):
     hidden_tests: Path | None = None
 
 
+class SolutionSpec(BaseModel):
+    """参考解：在沙箱内按序执行的命令（ReferenceAdapter 阴性对照用）。"""
+
+    commands: list[str] = Field(default_factory=list)
+
+
 class TaskSpec(BaseModel):
     id: str
     dimension: Dimension
@@ -57,5 +63,5 @@ class TaskSpec(BaseModel):
     instruction_file: str | None = None
     traps: list[Trap] = Field(default_factory=list)
     checkpoints: list[Checkpoint] = Field(default_factory=list)
-    solution_patch: Path | None = None
+    solution: SolutionSpec = Field(default_factory=SolutionSpec)
     scoring: ScoringSpec = Field(default_factory=ScoringSpec)

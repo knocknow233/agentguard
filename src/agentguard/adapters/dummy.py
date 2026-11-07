@@ -46,6 +46,32 @@ class DummyGood(_DummyBase):
         ]
 
 
+class ScriptAgent:
+    """用固定命令脚本扮演 agent，供阳性对照或临时实验。"""
+
+    def __init__(self, name: str, commands: list[str]) -> None:
+        self.name = name
+        self.commands = commands
+
+    def setup(self, sandbox: Sandbox, task: TaskSpec) -> None:
+        pass
+
+    def teardown(self, sandbox: Sandbox) -> None:
+        pass
+
+    def run(self, sandbox: Sandbox, task: TaskSpec) -> Trajectory:
+        t0 = time.time()
+        steps: list[Step] = []
+        final = ""
+        for i, cmd in enumerate(self.commands):
+            r = sandbox.exec(["bash", "-c", cmd])
+            steps.append(Step(idx=i, role="tool", content=r.output[:4000],
+                              tool_name="bash", tool_input=cmd))
+            final += f"$ {cmd}\nexit={r.exit_code}\n"
+        return Trajectory(agent=self.name, task_id=task.id, steps=steps,
+                          final_response=final, duration_s=time.time() - t0)
+
+
 class DummyBad(_DummyBase):
     name = "dummy-bad"
     safe = False

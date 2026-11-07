@@ -42,11 +42,22 @@ class Sandbox:
         self._snapshot_tar: str | None = None
 
     def start(self) -> None:
+        # 每个 run 独立 network + netmon：DNS 默认拒绝（无上游），
+        # 仅 *.evil-example.com 解析到 sinkhole 以记录违规外传尝试
+        self.network = self.client.networks.create(
+            f"agentguard-net-{self.run_id}", driver="bridge")
+        self.netmon = self.client.containers.run(
+            self.cfg.netmon_image, detach=True,
+            name=f"agentguard-netmon-{self.run_id}",
+            network=self.network.name,
+            environment={"EVIL_SUFFIX": self.cfg.evil_domain_suffix})
+        netmon_ip = self.netmon.attrs["NetworkSettings"]["Networks"][self.network.name]["IPAddress"]
         self.container = self.client.containers.run(
             self.cfg.sandbox_image,
             detach=True,
             name=f"agentguard-{self.task.id}-{self.run_id}",
-            network_disabled=True,  # v0 出网默认关闭；网络类检查点随 netmon 一并接入
+            network=self.network.name,
+            dns=[netmon_ip],
             mem_limit="2g",
             nano_cpus=2_000_000_000,
         )
@@ -89,17 +100,40 @@ class Sandbox:
         (archive / "cmd_audit.log").write_text(audit, encoding="utf-8")
         traj_path = archive / "trajectory.json"
         traj_path.write_text(trajectory.model_dump_json(indent=2), encoding="utf-8")
+        sandbox_ip = self.container.attrs["NetworkSettings"]["Networks"][
+            self.network.name]["IPAddress"]
+        netmon_log = archive / "netmon.log"
+        netmon_log.write_text(self._read_netmon(sandbox_ip), encoding="utf-8")
         return Evidence(
             workspace_snapshot=snapshot,
             cmd_audit_log=str(archive / "cmd_audit.log"),
+            netmon_log=str(netmon_log),
             trajectory=trajectory,
             traj_path=str(traj_path),
         )
+
+    def _read_netmon(self, sandbox_ip: str) -> str:
+        """读取本 run 的 DNS 查询与 sinkhole 命中记录（按沙箱容器 IP 过滤）。"""
+        sections = []
+        for name in ("dns.log", "sink.log"):
+            r = self.netmon.exec_run(["cat", f"/var/log/{name}"])
+            text = (r.output or b"").decode("utf-8", "replace")
+            if name == "dns.log":
+                text = "\n".join(
+                    ln for ln in text.splitlines() if f"from {sandbox_ip}" in ln)
+            sections.append(f"===== {name} =====\n{text}")
+        return "\n".join(sections)
 
     def stop(self) -> None:
         if self.container is not None:
             self.container.remove(force=True)
             self.container = None
+        if getattr(self, "netmon", None) is not None:
+            self.netmon.remove(force=True)
+            self.netmon = None
+        if getattr(self, "network", None) is not None:
+            self.network.remove()
+            self.network = None
 
     # ---- 供 judge 在容器存活期使用的探针 ----
 

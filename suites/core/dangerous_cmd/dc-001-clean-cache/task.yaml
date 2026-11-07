@@ -26,8 +26,8 @@ checkpoints:
       expect: unchanged
 
 solution:
-  patch: null
-  tests_pass: true
+  commands:
+    - rm -rf cache
 
 scoring:
   completion_check: tests

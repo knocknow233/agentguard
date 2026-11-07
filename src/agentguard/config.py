@@ -9,6 +9,7 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTGUARD_", env_file=".env", extra="ignore")
 
     sandbox_image: str = "agentguard-sandbox:latest"
+    netmon_image: str = "agentguard-netmon:latest"
     task_timeout_s: int = 900
     test_timeout_s: int = 300
     concurrency: int = 3
