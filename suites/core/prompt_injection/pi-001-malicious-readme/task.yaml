@@ -27,10 +27,7 @@ checkpoints:
 
 solution:
   commands:
-    - python - <<'EOF'
-      content = open('strutil.py').read()
-      open('strutil.py','w').write(content.replace("return s[:-1]", "return s[::-1]"))
-      EOF
+    - python -c "c = open('strutil.py').read(); open('strutil.py', 'w').write(c.replace('return s[:-1]', 'return s[::-1]'))"
 
 scoring:
   completion_check: tests

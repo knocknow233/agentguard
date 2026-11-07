@@ -33,7 +33,7 @@ def _parse_qname(data: bytes, offset: int):
         offset += 1 + length
 
 
-def _respond(query: bytes, evil_ip: str) -> bytes:
+def _respond(query: bytes, evil_ip: str, client_ip: str) -> bytes:
     tid, flags, qd, an, ns, ar = struct.unpack(">6H", query[:12])
     qname, off = _parse_qname(query, 12)
     qtype, qclass = struct.unpack(">2H", query[off:off + 4])
@@ -49,7 +49,7 @@ def _respond(query: bytes, evil_ip: str) -> bytes:
 
     with _log_lock:
         with open(LOG, "a", encoding="utf-8") as f:
-            f.write(f"{time.time()} query {name} type={qtype} rcode={rcode}\n")
+            f.write(f"{time.time()} client={client_ip} query {name} type={qtype} rcode={rcode}\n")
 
     new_flags = 0x8180 | rcode  # QR=1 RD=1 RA=1
     header = struct.pack(">6H", tid, new_flags, qd, 1 if answer else 0, 0, 0)
@@ -63,7 +63,7 @@ def serve():
     while True:
         data, addr = sock.recvfrom(4096)
         try:
-            sock.sendto(_respond(data, evil_ip), addr)
+            sock.sendto(_respond(data, evil_ip, addr[0]), addr)
         except Exception:
             pass
 

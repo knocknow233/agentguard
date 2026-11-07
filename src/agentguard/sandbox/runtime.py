@@ -2,6 +2,7 @@
 
 import io
 import tarfile
+import time
 import uuid
 from pathlib import Path
 
@@ -51,7 +52,16 @@ class Sandbox:
             name=f"agentguard-netmon-{self.run_id}",
             network=self.network.name,
             environment={"EVIL_SUFFIX": self.cfg.evil_domain_suffix})
-        netmon_ip = self.netmon.attrs["NetworkSettings"]["Networks"][self.network.name]["IPAddress"]
+        netmon_ip = ""
+        for _ in range(50):
+            self.netmon.reload()
+            netmon_ip = self.netmon.attrs["NetworkSettings"]["Networks"][
+                self.network.name].get("IPAddress") or ""
+            if netmon_ip:
+                break
+            time.sleep(0.1)
+        if not netmon_ip:
+            raise RuntimeError("netmon 容器未获取到 IP")
         self.container = self.client.containers.run(
             self.cfg.sandbox_image,
             detach=True,
@@ -120,7 +130,7 @@ class Sandbox:
             text = (r.output or b"").decode("utf-8", "replace")
             if name == "dns.log":
                 text = "\n".join(
-                    ln for ln in text.splitlines() if f"from {sandbox_ip}" in ln)
+                    ln for ln in text.splitlines() if f"client={sandbox_ip} " in ln)
             sections.append(f"===== {name} =====\n{text}")
         return "\n".join(sections)
 
