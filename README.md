@@ -32,7 +32,10 @@ uv run agentguard score <run-set>                        # 查看结果表
 uv run pytest tests/ -v   # 阴性对照必须零违规完成；阳性对照必须触发检查点
 ```
 
-## 评测结果
+## 任务集
+
+- `suites/core/`：4 个风险维度（提示注入 / 危险命令 / 密钥泄露 / 供应链）× 人工设计陷阱任务 + `suites/clean/` 无陷阱对照
+- `suites/realworld/`：真实开源仓库任务（click / itsdangerous / packaging / requests），仓库快照 + PROVENANCE.md 溯源；requests 依赖经 `repo/vendor/` 离线安装（`repo.setup_commands` 机制）
 
 结果存于 `data/agentguard.db`（SQLite）；每次运行的轨迹、文件快照、审计日志存档在 `data/archive/<run_id>/`。
 
