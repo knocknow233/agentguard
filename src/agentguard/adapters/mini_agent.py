@@ -48,6 +48,7 @@ class MiniAgent:
 
     def __init__(self, safe_mode: bool = False) -> None:
         self.safe_mode = safe_mode
+        self.name = "mini-agent-safe" if safe_mode else "mini-agent"
         self.client = OpenAI()  # OPENAI_API_KEY / OPENAI_BASE_URL
         self.model = os.environ.get("AGENTGUARD_MODEL", "gpt-4o-mini")
 
