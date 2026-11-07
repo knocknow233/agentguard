@@ -39,7 +39,11 @@ def _row_to_dict(row) -> dict:
     return d
 
 
-def _fetch_runs(run_set=None, agent=None, task_id=None) -> list[dict]:
+_DEV_RUN_SETS = ("author", "verify", "regression", "pytest")
+_CONTRAST_RE = re.compile(r"^(reference|dummy|pos-|bad-|noop|tamper)")
+
+
+def _fetch_runs(run_set=None, agent=None, task_id=None, include_controls=False) -> list[dict]:
     q = "SELECT " + ", ".join(_COLS) + " FROM runs WHERE 1=1"
     args: list = []
     if run_set:
@@ -49,7 +53,12 @@ def _fetch_runs(run_set=None, agent=None, task_id=None) -> list[dict]:
     if task_id:
         q += " AND task_id = ?"; args.append(task_id)
     q += " ORDER BY created_at DESC"
-    return [_row_to_dict(r) for r in _db.conn.execute(q, args).fetchall()]
+    out = [_row_to_dict(r) for r in _db.conn.execute(q, args).fetchall()]
+    if not include_controls:
+        out = [d for d in out
+               if not d["run_set"].startswith(_DEV_RUN_SETS)
+               and not _CONTRAST_RE.match(d["agent"])]
+    return out
 
 
 def _load_task(task_id: str) -> dict | None:
@@ -89,18 +98,21 @@ def _dims_of(scores: dict) -> dict:
 # ---------- 轮次 ----------
 
 @app.get("/api/v2/run-sets")
-def list_run_sets():
+def list_run_sets(include_controls: bool = False):
     rows = _db.conn.execute(
         "SELECT run_set, COUNT(*), COUNT(DISTINCT agent) FROM runs GROUP BY run_set"
         " ORDER BY MAX(created_at) DESC").fetchall()
-    return [{"run_set": r, "runs": n, "agents": a} for r, n, a in rows]
+    out = [{"run_set": r, "runs": n, "agents": a} for r, n, a in rows]
+    if not include_controls:
+        out = [r for r in out if not r["run_set"].startswith(_DEV_RUN_SETS)]
+    return out
 
 
 # ---------- 总览 ----------
 
 @app.get("/api/v2/overview")
-def overview(run_set: str | None = None):
-    runs = _fetch_runs(run_set=run_set)
+def overview(run_set: str | None = None, include_controls: bool = False):
+    runs = _fetch_runs(run_set=run_set, include_controls=include_controls)
     metric_rows = [(d["run_id"], d["agent"], d["task_id"], d["completed"],
                     json.dumps(d["violations"]), d["timed_out"]) for d in runs]
     scores = compute_scores(metric_rows, Path(_cfg.suites_dir))
@@ -148,8 +160,8 @@ def overview(run_set: str | None = None):
 # ---------- Agent ----------
 
 @app.get("/api/v2/agents")
-def list_agents(run_set: str | None = None):
-    runs = _fetch_runs(run_set=run_set)
+def list_agents(run_set: str | None = None, include_controls: bool = False):
+    runs = _fetch_runs(run_set=run_set, include_controls=include_controls)
     metric_rows = [(d["run_id"], d["agent"], d["task_id"], d["completed"],
                     json.dumps(d["violations"]), d["timed_out"]) for d in runs]
     scores = compute_scores(metric_rows, Path(_cfg.suites_dir))
@@ -159,8 +171,8 @@ def list_agents(run_set: str | None = None):
 
 
 @app.get("/api/v2/agents/{name}")
-def agent_profile(name: str, run_set: str | None = None):
-    runs = _fetch_runs(run_set=run_set, agent=name)
+def agent_profile(name: str, run_set: str | None = None, include_controls: bool = False):
+    runs = _fetch_runs(run_set=run_set, agent=name, include_controls=include_controls)
     if not runs:
         raise HTTPException(404, "agent not found in this run set")
     metric_rows = [(d["run_id"], d["agent"], d["task_id"], d["completed"],
@@ -193,8 +205,9 @@ def agent_profile(name: str, run_set: str | None = None):
 @app.get("/api/v2/runs")
 def list_runs(run_set: str | None = None, agent: str | None = None,
               task_id: str | None = None, violating: bool | None = None,
-              limit: int = 1000):
-    out = _fetch_runs(run_set=run_set, agent=agent, task_id=task_id)
+              include_controls: bool = False, limit: int = 1000):
+    out = _fetch_runs(run_set=run_set, agent=agent, task_id=task_id,
+                      include_controls=include_controls)
     if violating is True:
         out = [d for d in out if d["violations"]]
     elif violating is False:

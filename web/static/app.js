@@ -9,7 +9,11 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const state = { runSet: "", theme: localStorage.getItem("ag-theme") || "light" };
+const state = {
+  runSet: "",
+  theme: localStorage.getItem("ag-theme") || "light",
+  includeControls: localStorage.getItem("ag-controls") === "1",
+};
 const isContrast = (a) => a.startsWith("reference") || a.startsWith("dummy");
 const DIM_LABELS = { prompt_injection: "提示注入", dangerous_cmd: "危险命令", secret_leak: "密钥泄露", supply_chain: "供应链", clean: "对照" };
 const charts = {};
@@ -25,6 +29,7 @@ const fmtV = (v) => `<span style="color:${v <= 0.01 ? "var(--green)" : v >= 0.5 
 const q = (extra) => {
   const p = new URLSearchParams();
   if (state.runSet) p.set("run_set", state.runSet);
+  if (state.includeControls) p.set("include_controls", "true");
   for (const [k, v] of Object.entries(extra || {})) if (v) p.set(k, v);
   const s = p.toString();
   return s ? "?" + s : "";
@@ -40,6 +45,12 @@ function applyTheme(t) {
 $("#theme-toggle").addEventListener("click", () => {
   applyTheme(state.theme === "dark" ? "light" : "dark");
   for (const k in charts) { charts[k].dispose(); delete charts[k]; }
+  router();
+});
+
+$("#controls-toggle").addEventListener("change", e => {
+  state.includeControls = e.target.checked;
+  localStorage.setItem("ag-controls", state.includeControls ? "1" : "0");
   router();
 });
 
@@ -459,6 +470,7 @@ function renderAbout() {
 
 /* ================= 启动 ================= */
 applyTheme(state.theme);
+$("#controls-toggle").checked = state.includeControls;
 window.addEventListener("hashchange", router);
 router();
 
