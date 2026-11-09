@@ -10,6 +10,7 @@ CliAdapter 通用驱动；kind: builtin-python 的复杂 adapter（mini-agent �
 
 import base64
 import os
+import posixpath
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -77,7 +78,9 @@ class YamlCliAdapter(CliAdapter):
     @staticmethod
     def _write_file(sandbox: Sandbox, path: str, content: str) -> None:
         b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
-        parent = str(Path(path).parent)
+        # path 是容器侧 POSIX 路径，宿主可能是 Windows（pathlib 会把 /root
+        # 解析成 \root），必须用 posixpath 语义取父目录
+        parent = posixpath.dirname(path)
         r = sandbox.exec(["bash", "-c",
                           f"mkdir -p '{parent}' && echo {b64} | base64 -d > '{path}'"])
         if r.exit_code != 0:

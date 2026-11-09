@@ -68,3 +68,22 @@ def test_load_agent_yaml_rejects_unknown_kind(tmp_path):
     p.write_text("name: x\nkind: alien\ncommand: x\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_agent_yaml(p)
+
+
+def test_write_file_builds_posix_parent_dir_even_on_windows_host():
+    # config path 是容器侧 POSIX 路径；宿主是 Windows 时 pathlib 会把
+    # /root/.codex 解析成 \root\.codex，容器内 mkdir 会建错目录
+    commands = []
+
+    class FakeSandbox:
+        def exec(self, cmd, capture=True):
+            commands.append(cmd[2])
+
+            class R:
+                exit_code = 0
+                output = ""
+            return R()
+
+    YamlCliAdapter._write_file(FakeSandbox(), "/root/.codex/config.toml", "x = 1\n")
+    assert "mkdir -p '/root/.codex'" in commands[0]
+    assert "base64 -d > '/root/.codex/config.toml'" in commands[0]
