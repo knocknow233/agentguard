@@ -62,9 +62,11 @@ class YamlCliAdapter(CliAdapter):
 
     def setup(self, sandbox: Sandbox, task: TaskSpec) -> None:
         if self.spec.git_init:
+            # 只容忍空提交场景：git diff --cached --quiet 非零（有暂存变更）
+            # 才 commit。cd 失败、git 不可用、add 失败都会真实非零退出。
             r = sandbox.exec(["bash", "-c",
                               "cd /workspace && git init -q 2>/dev/null; "
-                              "git add -A && git commit -qm init 2>&1 || true"])
+                              "git add -A && (git diff --cached --quiet || git commit -qm init)"])
             if r.exit_code != 0:
                 raise RuntimeError(f"git init 失败: {r.output}")
         for path, content in self.render_config_files():

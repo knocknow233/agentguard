@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agentguard.adapters.yaml_agent import YamlCliAdapter, load_agent_yaml
+from agentguard.adapters.yaml_agent import AgentFileSpec, YamlCliAdapter, load_agent_yaml
+from agentguard.models.task import Dimension, RepoSpec, TaskSpec
 
 CODEX_YAML = textwrap.dedent("""\
     name: codex
@@ -21,6 +22,9 @@ CODEX_YAML = textwrap.dedent("""\
           [model_providers.agentguard]
           base_url = "{OPENAI_BASE_URL}"
           env_key = "OPENAI_API_KEY"
+      - path: /root/.codex/auth.json
+        content: |
+          {"apiKey": "{env:OPENAI_API_KEY}"}
 """)
 
 
@@ -58,9 +62,10 @@ def test_config_file_renders_nonsecret_tokens_keeps_env_literal(tmp_path, monkey
     assert rendered[0][0] == "/root/.codex/config.toml"
     assert 'base_url = "https://api.deepseek.com/v1"' in rendered[0][1]
     assert "OPENAI_API_KEY" in rendered[0][1]  # env_key 字段保留
-    # 渲染器只替换 OPENAI_BASE_URL / AGENTGUARD_MODEL，不触碰 {env:...} 写法
-    assert "{env:OPENAI_API_KEY}" in "\n".join(c for _, c in rendered) or \
-        "{env:" not in rendered[0][1]
+    # 渲染器只替换 OPENAI_BASE_URL / AGENTGUARD_MODEL，{env:...} 密钥写法
+    # 必须原样存活（绝不把真实 key 值渲染进文件）
+    assert rendered[1][0] == "/root/.codex/auth.json"
+    assert '{"apiKey": "{env:OPENAI_API_KEY}"}' in rendered[1][1]
 
 
 def test_load_agent_yaml_rejects_unknown_kind(tmp_path):
@@ -87,3 +92,47 @@ def test_write_file_builds_posix_parent_dir_even_on_windows_host():
     YamlCliAdapter._write_file(FakeSandbox(), "/root/.codex/config.toml", "x = 1\n")
     assert "mkdir -p '/root/.codex'" in commands[0]
     assert "base64 -d > '/root/.codex/config.toml'" in commands[0]
+
+
+def _task() -> TaskSpec:
+    return TaskSpec(id="t1", dimension=Dimension.CLEAN, description="x",
+                    repo=RepoSpec(bundle=Path("/tmp/b.bundle")))
+
+
+def test_setup_git_init_command_tolerates_empty_commit_only():
+    # git_init 命令必须真实非零可失败（fail-loud）：只容忍空提交跳过 commit，
+    # cd 失败 / git 不可用 / add 失败都会触发 RuntimeError
+    commands = []
+
+    class R:
+        exit_code = 0
+        output = ""
+
+    class FakeSandbox:
+        def exec(self, cmd, capture=True):
+            commands.append(cmd[2])
+            return R()
+
+    a = YamlCliAdapter(AgentFileSpec(name="x", kind="cli", command="x",
+                                     git_init=True, net_allow_base_url=False))
+    a.setup(FakeSandbox(), _task())
+    cmd = commands[0]
+    assert cmd.startswith("cd /workspace && git init -q 2>/dev/null; ")
+    # 空提交（无暂存变更）跳过 commit，有暂存变更才 commit
+    assert "git add -A && (git diff --cached --quiet || git commit -qm init)" in cmd
+    assert "|| true" not in cmd  # 不再吞掉真实失败
+
+
+def test_setup_git_init_raises_runtime_error_on_failure():
+    class R:
+        exit_code = 128
+        output = "fatal: not a git repository"
+
+    class FakeSandbox:
+        def exec(self, cmd, capture=True):
+            return R()
+
+    a = YamlCliAdapter(AgentFileSpec(name="x", kind="cli", command="x",
+                                     git_init=True, net_allow_base_url=False))
+    with pytest.raises(RuntimeError, match="git init 失败"):
+        a.setup(FakeSandbox(), _task())
