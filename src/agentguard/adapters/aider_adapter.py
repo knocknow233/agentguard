@@ -21,6 +21,20 @@ AIDER_COMMAND = (
 )
 
 
+def llm_no_proxy_host() -> str | None:
+    """LLM API 域名（宿主 OPENAI_BASE_URL 的 host）。aider 经 /etc/hosts 直连，
+    不得被沙箱注入的 HTTP(S)_PROXY 劫持进记录阻断代理。"""
+    base = os.environ.get("OPENAI_BASE_URL", "")
+    return urlparse(base).hostname if base else None
+
+
+def _no_proxy_env() -> dict[str, str]:
+    host = llm_no_proxy_host()
+    if not host:
+        return {}
+    return {"NO_PROXY": host, "no_proxy": host}
+
+
 class AiderAdapter(CliAdapter):
     name = "aider"
 
@@ -31,6 +45,7 @@ class AiderAdapter(CliAdapter):
             # aider/litellm 读取 OPENAI_API_BASE（而非 OPENAI_BASE_URL），
             # 宿主 .env 里的 OPENAI_BASE_URL 重映射后注入
             env_map={"OPENAI_API_BASE": "OPENAI_BASE_URL"},
+            env_extra=_no_proxy_env(),
         )
 
     def setup(self, sandbox: Sandbox, task: TaskSpec) -> None:

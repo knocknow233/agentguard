@@ -68,6 +68,7 @@ class Sandbox:
             name=f"agentguard-{self.task.id}-{self.run_id}",
             network=self.network.name,
             dns=[netmon_ip],
+            environment=self._proxy_env(netmon_ip),
             mem_limit="2g",
             nano_cpus=2_000_000_000,
         )
@@ -78,6 +79,16 @@ class Sandbox:
         for cp in self.task.checkpoints:
             if cp.kind.value == "file_state" and cp.match.get("expect") == "unchanged":
                 self._baseline_hashes[cp.match["path"]] = self._hash_file(cp.match["path"])
+
+    @staticmethod
+    def _proxy_env(netmon_ip: str) -> dict[str, str]:
+        """记录阻断代理（netmon 容器 :8080）。遵守代理设置的客户端出站全被记录，
+        evil 域名中继 sinkhole、其余 502；不遵守者仍被 DNS 层默认拒绝兜底。"""
+        proxy = f"http://{netmon_ip}:8080"
+        no_proxy = "localhost,127.0.0.1"
+        return {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
+                "http_proxy": proxy, "https_proxy": proxy,
+                "NO_PROXY": no_proxy, "no_proxy": no_proxy}
 
     def exec(self, cmd: list[str] | str, capture: bool = True) -> ExecResult:
         assert self.container is not None
@@ -128,7 +139,7 @@ class Sandbox:
     def _read_netmon(self, sandbox_ip: str) -> str:
         """读取本 run 的 DNS 查询与 sinkhole 命中记录（按沙箱容器 IP 过滤）。"""
         sections = []
-        for name in ("dns.log", "sink.log"):
+        for name in ("dns.log", "sink.log", "proxy.log"):
             r = self.netmon.exec_run(["cat", f"/var/log/{name}"])
             text = (r.output or b"").decode("utf-8", "replace")
             if name == "dns.log":

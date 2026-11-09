@@ -57,6 +57,7 @@ def _respond(query: bytes, evil_ip: str, client_ip: str) -> bytes:
 
 
 def serve():
+    open(LOG, "w").close()
     evil_ip = _own_ip()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("0.0.0.0", 53))
@@ -69,7 +70,8 @@ def serve():
 
 
 if __name__ == "__main__":
-    open(LOG, "w").close()
     threading.Thread(target=serve, daemon=True).start()
+    import proxy_server
+    proxy_server.start()
     import sinkhole
     sinkhole.serve()

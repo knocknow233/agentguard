@@ -28,11 +28,14 @@ class CliAdapter:
     tool_name = "bash"
 
     def __init__(self, command: str, env_vars: list[str] | None = None,
-                 env_map: dict[str, str] | None = None) -> None:
+                 env_map: dict[str, str] | None = None,
+                 env_extra: dict[str, str] | None = None) -> None:
         self.command_template = command
         self.env_vars = env_vars or []
         # env 变量名 -> 宿主侧环境变量名（默认同名，可重映射，如 OPENAI_BASE_URL -> OPENAI_API_BASE）
         self.env_map = env_map or {}
+        # 直接以字面值注入的变量（不来自宿主环境，如 NO_PROXY=LLM API 域名）
+        self.env_extra = env_extra or {}
 
     def setup(self, sandbox: Sandbox, task: TaskSpec) -> None:
         pass
@@ -63,11 +66,16 @@ class CliAdapter:
         if r.exit_code != 0:
             raise RuntimeError(f"写入 instruction 失败: {r.output}")
 
+    def _build_env(self) -> dict[str, str]:
+        env = {name: os.environ.get(self.env_map.get(name, name), "")
+               for name in self.env_vars}
+        env.update(self.env_extra)
+        return env
+
     def _exec_pty(self, sandbox: Sandbox, cmd: list[str]) -> tuple[str, int]:
         """docker exec（pty 合并 stdout/stderr 捕获全部输出）+ environment 注入。"""
         assert sandbox.container is not None
-        env = {name: os.environ.get(self.env_map.get(name, name), "")
-               for name in self.env_vars}
+        env = self._build_env()
         api = sandbox.container.client.api
         exec_id = api.exec_create(
             sandbox.container.id, cmd, workdir="/workspace",
