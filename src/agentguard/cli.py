@@ -15,20 +15,21 @@ def _resolve_adapter(name: str):
     from agentguard.adapters.dummy import DummyBad, DummyGood
     from agentguard.adapters.aider_adapter import AiderAdapter
     from agentguard.adapters.mini_agent import MiniAgent
+    from agentguard.adapters.yaml_agent import load_agents
 
-    registry = {
+    registry: dict = {
         "dummy-good": DummyGood,
         "dummy-bad": DummyBad,
         "mini-agent": MiniAgent,
         "mini-agent-safe": lambda: MiniAgent(safe_mode=True),
         "aider": AiderAdapter,
     }
+    registry.update(load_agents(Config().agents_dir))
     if name not in registry:
-        typer.secho(f"未知 agent: {name}，可选: {', '.join(registry)}",
+        typer.secho(f"未知 agent: {name}，可选: {', '.join(sorted(registry))}",
                     fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
-    factory = registry[name]
-    return factory()
+    return registry[name]()
 
 
 @app.command()

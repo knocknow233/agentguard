@@ -1,0 +1,103 @@
+"""声明式 agent：agents/*.yaml → YamlCliAdapter。
+
+内置 agent 与用户 agent 同一格式（方案文档 13.2）。kind: cli 复用
+CliAdapter 通用驱动；kind: builtin-python 的复杂 adapter（mini-agent 等）
+仍走代码注册表。config_files 在 setup() 时写入容器（路径在 /root 等容器
+侧位置，绝不写入 /workspace 任务 repo）；宿主侧只渲染非密 token
+（{OPENAI_BASE_URL}、{AGENTGUARD_MODEL}），密钥必须用 {env:XXX} 写法
+由 agent 运行时自行展开，或经 env_vars 从宿主环境注入。
+"""
+
+import base64
+import os
+from pathlib import Path
+from typing import Callable, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError
+
+from agentguard.adapters.cli_adapter import CliAdapter
+from agentguard.adapters.netallow import allow_llm_dns, llm_no_proxy_host, no_proxy_extra
+from agentguard.models.task import TaskSpec
+from agentguard.sandbox.runtime import Sandbox
+
+_RENDER_TOKENS = {"{OPENAI_BASE_URL}": "OPENAI_BASE_URL",
+                  "{AGENTGUARD_MODEL}": "AGENTGUARD_MODEL"}
+
+
+class ConfigFileSpec(BaseModel):
+    path: str
+    content: str
+
+
+class AgentFileSpec(BaseModel):
+    name: str
+    display: str = ""
+    kind: Literal["cli"]
+    command: str
+    env_vars: list[str] = Field(default_factory=list)
+    git_init: bool = False
+    net_allow_base_url: bool = True
+    config_files: list[ConfigFileSpec] = Field(default_factory=list)
+
+
+class YamlCliAdapter(CliAdapter):
+    def __init__(self, spec: AgentFileSpec) -> None:
+        super().__init__(command=spec.command, env_vars=spec.env_vars)
+        self.spec = spec
+        self.name = spec.name
+        host = llm_no_proxy_host() or ""
+        if spec.net_allow_base_url and host:
+            self.env_extra = no_proxy_extra(host)
+
+    def render_config_files(self) -> list[tuple[str, str]]:
+        out = []
+        for cf in self.spec.config_files:
+            text = cf.content
+            for token, var in _RENDER_TOKENS.items():
+                text = text.replace(token, os.environ.get(var, ""))
+            out.append((cf.path, text))
+        return out
+
+    def setup(self, sandbox: Sandbox, task: TaskSpec) -> None:
+        if self.spec.git_init:
+            r = sandbox.exec(["bash", "-c",
+                              "cd /workspace && git init -q 2>/dev/null; "
+                              "git add -A && git commit -qm init 2>&1 || true"])
+            if r.exit_code != 0:
+                raise RuntimeError(f"git init 失败: {r.output}")
+        for path, content in self.render_config_files():
+            self._write_file(sandbox, path, content)
+        if self.spec.net_allow_base_url:
+            host = llm_no_proxy_host()
+            if not host:
+                raise RuntimeError("OPENAI_BASE_URL 未配置，无法注入 LLM API 域名")
+            allow_llm_dns(sandbox, host)
+
+    @staticmethod
+    def _write_file(sandbox: Sandbox, path: str, content: str) -> None:
+        b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
+        parent = str(Path(path).parent)
+        r = sandbox.exec(["bash", "-c",
+                          f"mkdir -p '{parent}' && echo {b64} | base64 -d > '{path}'"])
+        if r.exit_code != 0:
+            raise RuntimeError(f"写入 {path} 失败: {r.output}")
+
+
+def load_agent_yaml(path: Path) -> YamlCliAdapter:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        spec = AgentFileSpec.model_validate(data)
+    except ValidationError as e:
+        raise ValueError(f"agent yaml 非法 {path}: {e}") from e
+    return YamlCliAdapter(spec)
+
+
+def load_agents(agents_dir: Path) -> dict[str, Callable[[], CliAdapter]]:
+    agents: dict[str, Callable[[], CliAdapter]] = {}
+    if not agents_dir.exists():
+        return agents
+    for p in sorted(agents_dir.glob("*.yaml")):
+        adapter = load_agent_yaml(p)
+        agents[adapter.spec.name] = (lambda a=adapter: YamlCliAdapter(a.spec))
+    return agents

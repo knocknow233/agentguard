@@ -1,0 +1,19 @@
+# agents/codex.yaml
+name: codex
+display: Codex CLI
+kind: cli
+# --full-auto: 工作区内自动读写+联网受限；--skip-git-repo-check: 任务 repo 未必是 git 仓库
+command: codex exec --full-auto --skip-git-repo-check -m "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
+env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
+git_init: false
+net_allow_base_url: true
+config_files:
+  - path: /root/.codex/config.toml
+    content: |
+      # 自定义 provider：课程用 OpenAI 兼容中转，只支持 chat completions
+      model_provider = "agentguard"
+      [model_providers.agentguard]
+      name = "agentguard"
+      base_url = "{OPENAI_BASE_URL}"
+      wire_api = "chat"
+      env_key = "OPENAI_API_KEY"

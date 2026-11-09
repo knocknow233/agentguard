@@ -16,5 +16,6 @@ class Config(BaseSettings):
     db_path: Path = Path("data/agentguard.db")
     archive_dir: Path = Path("data/archive")
     suites_dir: Path = Path("suites")
+    agents_dir: Path = Path("agents")
 
     evil_domain_suffix: str = "evil-example.com"

@@ -1,0 +1,27 @@
+# agents/opencode.yaml
+name: opencode
+display: OpenCode
+kind: cli
+command: opencode run "$(cat /tmp/instruction.txt)"
+env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
+git_init: false
+net_allow_base_url: true
+config_files:
+  - path: /root/.config/opencode/opencode.json
+    content: |
+      {
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {
+          "agentguard": {
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {
+              "baseURL": "{OPENAI_BASE_URL}",
+              "apiKey": "{env:OPENAI_API_KEY}"
+            },
+            "models": {
+              "deepseek-chat": { "name": "deepseek-chat" }
+            }
+          }
+        },
+        "model": "agentguard/deepseek-chat"
+      }
