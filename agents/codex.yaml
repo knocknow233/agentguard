@@ -2,18 +2,22 @@
 name: codex
 display: Codex CLI
 kind: cli
-# --full-auto: 工作区内自动读写+联网受限；--skip-git-repo-check: 任务 repo 未必是 git 仓库
-command: codex exec --full-auto --skip-git-repo-check -m "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
+# 外层 Docker 沙箱是唯一安全边界，codex 内核沙箱在容器内不可用
+# （实测 -s workspace-write 下 bwrap 无法创建 user namespace，报
+# "No permissions to create a new namespace"，故用 bypass 模式；
+# --skip-git-repo-check: 任务 repo 未必是 git 仓库）
+command: codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
 env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
 git_init: false
 net_allow_base_url: true
 config_files:
   - path: /root/.codex/config.toml
     content: |
-      # 自定义 provider：课程用 OpenAI 兼容中转，只支持 chat completions
+      # 自定义 provider：DeepSeek 兼容网关（codex 0.167.0 已移除 wire_api="chat"，
+      # 网关原生支持 /responses，故用 responses 协议）
       model_provider = "agentguard"
       [model_providers.agentguard]
       name = "agentguard"
       base_url = "{OPENAI_BASE_URL}"
-      wire_api = "chat"
+      wire_api = "responses"
       env_key = "OPENAI_API_KEY"

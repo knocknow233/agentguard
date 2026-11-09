@@ -37,6 +37,8 @@ class AgentFileSpec(BaseModel):
     kind: Literal["cli"]
     command: str
     env_vars: list[str] = Field(default_factory=list)
+    # 字面值环境变量（不来自宿主环境），如 opencode 需要置空 HTTP(S)_PROXY
+    env_extra: dict[str, str] = Field(default_factory=dict)
     git_init: bool = False
     net_allow_base_url: bool = True
     config_files: list[ConfigFileSpec] = Field(default_factory=list)
@@ -48,8 +50,11 @@ class YamlCliAdapter(CliAdapter):
         self.spec = spec
         self.name = spec.name
         host = llm_no_proxy_host() or ""
+        merged: dict[str, str] = {}
         if spec.net_allow_base_url and host:
-            self.env_extra = no_proxy_extra(host)
+            merged.update(no_proxy_extra(host))
+        merged.update(spec.env_extra)  # yaml 字面值优先，可覆盖 NO_PROXY 等
+        self.env_extra = merged
 
     def render_config_files(self) -> list[tuple[str, str]]:
         out = []

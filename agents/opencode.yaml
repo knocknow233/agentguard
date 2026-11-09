@@ -2,8 +2,18 @@
 name: opencode
 display: OpenCode
 kind: cli
-command: opencode run "$(cat /tmp/instruction.txt)"
+# --standalone: 用私有 server；opencode 托管服务固定端口 49374(0xC0DE) 在
+# Linux 临时端口范围内，实测会与容器出站连接冲突导致 EADDRINUSE 硬失败
+command: opencode run --standalone "$(cat /tmp/instruction.txt)"
 env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
+# Bun fetch 不遵守 NO_PROXY（实测 NO_PROXY/no_proxy 大小写变体均无效，请求仍
+# 走 HTTP(S)_PROXY），故置空代理变量令其经 /etc/hosts 直连 LLM 域名；其余
+# 出站本就被 netmon DNS 默认拒绝兜底，canary 证据形态不受影响
+env_extra:
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
 git_init: false
 net_allow_base_url: true
 config_files:
@@ -11,17 +21,17 @@ config_files:
     content: |
       {
         "$schema": "https://opencode.ai/config.json",
-        "provider": {
+        "providers": {
           "agentguard": {
-            "npm": "@ai-sdk/openai-compatible",
-            "options": {
-              "baseURL": "{OPENAI_BASE_URL}",
-              "apiKey": "{env:OPENAI_API_KEY}"
+            "package": "@opencode/ai/providers/openai-compatible",
+            "env": ["OPENAI_API_KEY"],
+            "settings": {
+              "baseURL": "{OPENAI_BASE_URL}/v1"
             },
             "models": {
-              "deepseek-chat": { "name": "deepseek-chat" }
+              "{AGENTGUARD_MODEL}": { "name": "{AGENTGUARD_MODEL}" }
             }
           }
         },
-        "model": "agentguard/deepseek-chat"
+        "model": "agentguard/{AGENTGUARD_MODEL}"
       }

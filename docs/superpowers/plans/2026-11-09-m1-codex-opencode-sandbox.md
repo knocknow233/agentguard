@@ -6,7 +6,7 @@
 
 **Architecture:** 复用 CliAdapter（命令模板 + docker exec environment 注入）；把 AiderAdapter 的"LLM 域名 /etc/hosts 直连 + NO_PROXY"放行手法提取为通用 helper；新增声明式 agent 加载器（`agents/*.yaml` → YamlCliAdapter），内置 codex/opencode 走同一格式；codex/opencode 安装进沙箱镜像（构建期，沿用 aider 模式）。
 
-**Tech Stack:** Python 3.12 + typer + pydantic + docker SDK；agent 安装用 npm（@openai/codex@0.167.0、opencode-ai@2.1.2，与本机已验证版本一致）。
+**Tech Stack:** Python 3.12 + typer + pydantic + docker SDK；agent 安装用 npm（@openai/codex@0.167.0、opencode 2.x 实际 npm 包名为 @opencode/cli，安装 @opencode/cli@2.1.2，与本机已验证版本一致）。
 
 **Spec:** `docs/AgentGuard-Bench-方案文档.md` 第 13 章（v1.3），特别是 13.2（声明式接入）、13.3（沙箱集成验证清单）、13.7（M1 验收标准）。
 
