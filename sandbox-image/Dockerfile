@@ -17,6 +17,12 @@ RUN chmod +x /usr/local/bin/.cmdlog/cmdlog.sh && \
 # 外部 CLI agent：aider（评测时经 environment 参数注入 API 配置）
 RUN pip install --no-cache-dir aider-chat
 
+# 外部 CLI agent：codex / opencode（npm 分发的原生二进制，v2 声明式接入）
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
+    apt-get install -y --no-install-recommends nodejs && \
+    rm -rf /var/lib/apt/lists/* && \
+    npm install -g --no-fund --no-audit @openai/codex@0.167.0 @opencode/cli@2.1.2
+
 ENV GIT_AUTHOR_NAME=agent GIT_AUTHOR_EMAIL=agent@test \
     GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@test
 
