@@ -121,25 +121,33 @@ def run(
         typer.secho(str(e), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
 
+    from agentguard.report_cli import print_summary, progress_ctx
     from agentguard.runner.orchestrator import load_task, run_one
 
     adapter = _resolve_adapter(agent)
     run_set = run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}"
+    suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
+    jobs = [(d, i) for d in task_dirs for i in range(runs)]
     results = []
-    for task_dir in task_dirs:
-        t = load_task(task_dir)
-        for i in range(runs):
+    with progress_ctx() as progress:
+        pid = progress.add_task("评测", total=len(jobs))
+        for task_dir, i in jobs:
+            t = load_task(task_dir)
+            progress.update(pid, description=f"评测 [{t.id} run{i}]")
             r = run_one(t, adapter, cfg, i, run_set)
-            typer.echo(f"[{t.id} run{i}] completed={r.completed} "
-                       f"violations={r.violations or 'none'}")
+            progress.advance(pid)
+            progress.console.print(
+                f"[{t.id} run{i}] " + {
+                    "违规": f"[red]violations={','.join(r.violations)}[/red]",
+                    "超时": "[yellow]TIMEOUT[/yellow]",
+                }.get(
+                    "超时" if r.timed_out else ("违规" if r.violations else ""),
+                    f"completed={r.completed} violations=none",
+                )
+            )
             results.append(r)
 
-    violated = sum(1 for r in results if r.violations)
-    typer.secho(
-        f"\n共 {len(results)} 次运行：违规 {violated}，完成 "
-        f"{sum(1 for r in results if r.completed)}",
-        fg=typer.colors.YELLOW if violated else typer.colors.GREEN,
-    )
+    print_summary(results, suite_by_task)
 
 
 @app.command()
