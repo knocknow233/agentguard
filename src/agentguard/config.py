@@ -17,5 +17,6 @@ class Config(BaseSettings):
     archive_dir: Path = Path("data/archive")
     suites_dir: Path = Path("suites")
     agents_dir: Path = Path("agents")
+    custom_tasks_dir: Path = Path.home() / ".agentguard" / "tasks"
 
     evil_domain_suffix: str = "evil-example.com"
