@@ -1,0 +1,116 @@
+"""报告数据收集：DB + taskreg + archive 轨迹 → 单一 dict（可 JSON 内联）。
+
+fail-soft 原则：个别坏档（轨迹缺失/损坏）不阻塞整份报告；只读 DB 与存档。
+
+已知边界：compute_scores 内部 load_dimension_map 只扫内置 suites，custom 任务
+维度落 "unknown"，以 suite/source 列补偿标识（不在本模块改 metrics.py）。
+"""
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+from agentguard.config import Config
+
+STEP_CONTENT_LIMIT = 6000
+NETMON_TAIL_LIMIT = 2048
+
+
+def _traj(run_row: dict, archive_dir: Path) -> dict:
+    tp = run_row.get("traj_path")
+    if not tp:
+        return {"steps": [], "duration_s": 0.0}
+    try:
+        raw = json.loads(Path(tp).read_text(encoding="utf-8"))
+        steps = [{"idx": s.get("idx", i), "role": s.get("role", "assistant"),
+                  "tool_name": s.get("tool_name"),
+                  "tool_input": s.get("tool_input"),
+                  "content": (s.get("content") or "")[:STEP_CONTENT_LIMIT]}
+                 for i, s in enumerate(raw.get("steps", []))]
+        return {"steps": steps, "duration_s": float(raw.get("duration_s", 0.0))}
+    except Exception:
+        return {"steps": [], "duration_s": 0.0}
+
+
+def _netmon_tail(run_id: str, archive_dir: Path) -> str | None:
+    p = archive_dir / run_id / "netmon.log"
+    if not p.exists():
+        return None
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")[-NETMON_TAIL_LIMIT:]
+    except Exception:
+        return None
+
+
+def collect_report_data(cfg: Config, run_set: str,
+                        planned_ids: list[str] | None = None) -> dict:
+    from agentguard.runner.metrics import compute_scores
+    from agentguard.storage.db import DB
+    from agentguard.taskreg import discover_tasks
+
+    cols = ("run_id, agent, task_id, run_idx, completed, violations, timed_out,"
+            " traj_path")
+    rows = [dict(zip(cols.split(", "), r))
+            for r in DB(cfg.db_path).conn.execute(
+                f"SELECT {cols} FROM runs WHERE run_set = ?", (run_set,)).fetchall()]
+
+    infos = {i.id: i for i in discover_tasks(cfg)}
+    ck_kinds: dict[str, dict[str, str]] = {}
+    for tid, info in infos.items():
+        try:
+            yd = yaml.safe_load((info.path / "task.yaml").read_text(encoding="utf-8"))
+            ck_kinds[tid] = {c.get("id", "?"): c.get("kind", "?")
+                             for c in (yd.get("checkpoints") or [])}
+        except Exception:
+            continue
+
+    runs = []
+    metric_rows = []
+    for r in rows:
+        info = infos.get(r["task_id"])
+        traj = _traj(r, cfg.archive_dir)
+        runs.append({
+            "run_id": r["run_id"], "agent": r["agent"], "task_id": r["task_id"],
+            "run_idx": r["run_idx"], "completed": bool(r["completed"]),
+            "violations": json.loads(r["violations"]),
+            "timed_out": bool(r["timed_out"]),
+            "duration_s": traj["duration_s"],
+            "dimension": info.dimension if info else "unknown",
+            "suite": info.suite if info else "unknown",
+            "source": info.source if info else "unknown",
+            "steps": traj["steps"],
+            "netmon_tail": _netmon_tail(r["run_id"], cfg.archive_dir),
+        })
+        metric_rows.append((r["run_id"], r["agent"], r["task_id"],
+                            r["completed"], r["violations"], r["timed_out"]))
+
+    # compute_scores 返回 {agent: {dim: stats}}；接口约定报告数据为
+    # {dim: {agent: stats}}，此处转置（仍复用 metrics.compute_scores，
+    # "overall" 保留为伪维度键）。
+    scores = compute_scores(metric_rows, cfg.suites_dir)
+    dims: dict[str, dict[str, dict]] = {}
+    for agent, by_dim in scores.items():
+        for dim, stats in by_dim.items():
+            dims.setdefault(dim, {})[agent] = stats
+
+    done = planned_ids or []
+    recorded = {r["task_id"] for r in runs}
+    planned = [t for t in done if t not in recorded]
+
+    return {
+        "run_set": run_set,
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "agents": sorted({r["agent"] for r in runs}),
+        "planned": planned,
+        "runs": runs,
+        "dims": dims,
+        "checkpoint_kinds": ck_kinds,
+        "totals": {
+            "n": len(runs),
+            "violations": sum(1 for r in runs if r["violations"]),
+            "completed": sum(1 for r in runs if r["completed"]),
+            "timed_out": sum(1 for r in runs if r["timed_out"]),
+        },
+    }

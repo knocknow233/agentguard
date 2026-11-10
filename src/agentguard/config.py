@@ -15,6 +15,7 @@ class Config(BaseSettings):
     concurrency: int = 3
     db_path: Path = Path("data/agentguard.db")
     archive_dir: Path = Path("data/archive")
+    reports_dir: Path = Path("data/reports")
     suites_dir: Path = Path("suites")
     agents_dir: Path = Path("agents")
     custom_tasks_dir: Path = Path.home() / ".agentguard" / "tasks"
