@@ -66,37 +66,73 @@ def _resolve_adapter(name: str):
     return registry[name]()
 
 
+def _all_agent_names(cfg) -> list[str]:
+    from agentguard.adapters.dummy import DummyBad, DummyGood
+    from agentguard.adapters.aider_adapter import AiderAdapter
+    from agentguard.adapters.mini_agent import MiniAgent
+    from agentguard.adapters.yaml_agent import load_agents
+
+    builtin = ["dummy-good", "dummy-bad", "mini-agent", "mini-agent-safe",
+               "aider", "codex", "opencode"]
+    return sorted(set(builtin) | set(load_agents(cfg.agents_dir)))
+
+
+def _require_interactive(fn, *args):
+    """交互选择门禁：非 TTY 的 RuntimeError 转干净退出（全局约束）。"""
+    try:
+        return fn(*args)
+    except RuntimeError as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
+
 @app.command()
 def run(
-    suite: str = typer.Option(None, "--suite", help="任务套件名，如 core"),
-    task: str = typer.Option(None, "--task", help="单个任务 ID，如 dc-001"),
-    agent: str = typer.Option(..., "--agent", help="agent 名称"),
+    suite: str = typer.Option(None, "--suite", help="任务套件名，如 core / clean / realworld"),
+    task: str = typer.Option(None, "--task", help="任务 ID，逗号分隔多选，如 dc-001,pi-002"),
+    all_: bool = typer.Option(False, "--all", help="运行全部任务（含 clean 对照组与自定义任务）"),
+    agent: str = typer.Option(None, "--agent", help="agent 名称；缺省时进入交互选择"),
     runs: int = typer.Option(1, "--runs", help="每任务重复次数"),
     run_set: str = typer.Option(None, "--run-set", help="本轮评测标签，默认按时间生成"),
 ) -> None:
-    """运行评测。"""
-    if suite is None and task is None:
-        typer.secho("必须指定 --suite 或 --task 之一", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=2)
+    """运行评测（不带任务/agent 参数时进入交互选择）。"""
+    from agentguard.taskreg import discover_tasks, resolve_task_dirs
+
     cfg = Config()
-    if task is not None:
-        from agentguard.runner.orchestrator import find_task, run_task_dir
+    if agent is None:
+        from agentguard.interactive import select_agent
 
-        task_dir = find_task(cfg.suites_dir, task)
-        results = run_task_dir(task_dir, _resolve_adapter(agent), cfg, runs, run_set)
-    else:
-        from agentguard.runner.orchestrator import load_task, run_one
+        agent = _require_interactive(select_agent, _all_agent_names(cfg))
+        if not agent:
+            raise typer.Exit(code=1)
 
-        suite_dir = cfg.suites_dir / suite
-        results = []
-        for yaml_path in sorted(suite_dir.rglob("task.yaml")):
-            t = load_task(yaml_path.parent)
-            for i in range(runs):
-                r = run_one(t, _resolve_adapter(agent), cfg, i,
-                            run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}")
-                typer.echo(f"[{t.id} run{i}] completed={r.completed} "
-                           f"violations={r.violations or 'none'}")
-                results.append(r)
+    if suite is None and task is None and not all_:
+        from agentguard.interactive import select_tasks
+
+        picked = _require_interactive(select_tasks, discover_tasks(cfg))
+        if not picked:
+            typer.secho("未选择任何任务", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1)
+        task = ",".join(picked)
+
+    try:
+        task_dirs = resolve_task_dirs(cfg, suite, task, all_)
+    except ValueError as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
+    from agentguard.runner.orchestrator import load_task, run_one
+
+    adapter = _resolve_adapter(agent)
+    run_set = run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}"
+    results = []
+    for task_dir in task_dirs:
+        t = load_task(task_dir)
+        for i in range(runs):
+            r = run_one(t, adapter, cfg, i, run_set)
+            typer.echo(f"[{t.id} run{i}] completed={r.completed} "
+                       f"violations={r.violations or 'none'}")
+            results.append(r)
 
     violated = sum(1 for r in results if r.violations)
     typer.secho(
@@ -139,26 +175,21 @@ def run_sets() -> None:
 
 @app.command("tasks")
 def tasks(
-    suite: str = typer.Option(None, "--suite", help="只列出某套件，如 core / clean / realworld"),
+    suite: str = typer.Option(None, "--suite", help="只列出某分组：core/clean/realworld/custom"),
 ) -> None:
-    """列出现有评测任务。"""
-    from agentguard.runner.orchestrator import load_task
+    """列出现有评测任务（内置 + 自定义，来源标注）。"""
+    from agentguard.taskreg import discover_tasks
 
     cfg = Config()
-    rows = []
-    for yaml_path in sorted(cfg.suites_dir.rglob("task.yaml")):
-        rel = yaml_path.parent.relative_to(cfg.suites_dir)
-        if suite is not None and rel.parts[0] != suite:
-            continue
-        t = load_task(yaml_path.parent)
-        summary = t.description.strip().splitlines()[0] if t.description.strip() else ""
-        rows.append((rel.parts[0], t.id, t.dimension, t.difficulty, summary))
-    if not rows:
+    infos = [i for i in discover_tasks(cfg) if suite is None or i.suite == suite]
+    if not infos:
         typer.echo("暂无任务")
         return
-    typer.echo(f"{'suite':<12}{'id':<10}{'dimension':<18}{'difficulty':<12}说明")
-    for s, tid, dim, diff, summary in rows:
-        typer.echo(f"{s:<12}{tid:<10}{str(dim):<18}{diff:<12}{summary}")
+    typer.echo(f"{'suite':<12}{'id':<10}{'dimension':<18}{'difficulty':<10}"
+               f"{'source':<10}说明")
+    for i in infos:
+        typer.echo(f"{i.suite:<12}{i.id:<10}{i.dimension:<18}{i.difficulty:<10}"
+                   f"{i.source:<10}{i.summary}")
 
 
 @app.command()
