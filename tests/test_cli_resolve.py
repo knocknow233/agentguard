@@ -54,6 +54,18 @@ def test_run_unknown_task_id_exits_2(env):
     assert "未知任务 ID" in res.output
 
 
+def test_run_interactive_missing_cred_agent_exits_2(env, monkeypatch):
+    # 交互中选中缺配置 agent：select_agent 抛 ValueError，须转干净 exit 2 而非裸 traceback
+    import agentguard.interactive as interactive
+    monkeypatch.setattr(
+        interactive, "select_agent",
+        lambda statuses: (_ for _ in ()).throw(
+            ValueError("agent fake 缺凭证环境变量: FAKE_KEY（请在仓库根 .env 配置）")))
+    res = runner.invoke(app, ["run", "--runs", "1"])
+    assert res.exit_code == 2
+    assert "缺凭证环境变量" in res.output
+
+
 def test_run_no_selection_exits_2(env, monkeypatch):
     # 无 TTY 时交互选择直接报错退出（interactive 门禁）
     import agentguard.interactive as interactive

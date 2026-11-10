@@ -76,10 +76,11 @@ def _resolve_adapter(name: str):
 
 
 def _require_interactive(fn, *args):
-    """交互选择门禁：非 TTY 的 RuntimeError 转干净退出（全局约束）。"""
+    """交互选择门禁：非 TTY 的 RuntimeError 与选中缺配置 agent 的 ValueError
+    都转干净退出（exit 2），与显式 --agent 缺凭证路径体验一致。"""
     try:
         return fn(*args)
-    except RuntimeError as e:
+    except (RuntimeError, ValueError) as e:
         typer.secho(str(e), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
 
