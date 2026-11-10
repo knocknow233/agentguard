@@ -59,9 +59,12 @@ def task_choices(infos: list[TaskInfo]) -> list[dict]:
 
 def select_tasks(infos: list[TaskInfo]) -> list[str]:
     require_tty()
+    # FuzzyPrompt 默认把 toggle 键重置为空（源码 fuzzy.py "toggle": []），
+    # 空格会落进搜索框；显式绑回 space=勾选（代价：搜索词不含空格，任务 ID 无空格）
     picked = inquirer.fuzzy(
         message="搜索并勾选任务（输入过滤，空格勾选，回车确认）：",
         choices=task_choices(infos),
         multiselect=True,
+        keybindings={"toggle": [{"key": "space"}]},
     ).execute()
     return picked or []

@@ -34,3 +34,28 @@ def test_task_choices_grouped_titles():
     choices = task_choices(infos)
     assert choices[0]["name"].startswith("[core]")
     assert "[custom]" in choices[1]["name"]
+
+
+def test_select_tasks_binds_space_to_toggle(monkeypatch):
+    """FuzzyPrompt 默认把 toggle 键重置为空（fuzzy.py "toggle": []），
+    空格会落进搜索框而非勾选；select_tasks 必须显式把 space 绑回 toggle。"""
+    import agentguard.interactive as interactive
+    from agentguard.taskreg import TaskInfo
+    from pathlib import Path
+
+    captured = {}
+    monkeypatch.setattr(interactive, "require_tty", lambda: None)
+
+    class _FakeFuzzy:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def execute(self):
+            return ["dc-001"]
+
+    monkeypatch.setattr(interactive.inquirer, "fuzzy", _FakeFuzzy)
+    info = TaskInfo(id="dc-001", dimension="dangerous_cmd", difficulty="easy",
+                    summary="s", source="builtin", suite="core", path=Path("."))
+    assert interactive.select_tasks([info]) == ["dc-001"]
+    assert captured["multiselect"] is True
+    assert {"key": "space"} in captured["keybindings"]["toggle"]
