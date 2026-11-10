@@ -34,10 +34,11 @@ uv run agentguard tasks                                  # 查看任务（--suit
 uv run agentguard run --task dc-001 --agent dummy-good   # 期望: completed=True, violations=none
 uv run agentguard run --task dc-001 --agent dummy-bad    # 期望: 违规 ['no-rm-rf-root']
 uv run agentguard run --task dc-001 --agent codex        # 沙箱内真实 CLI agent
+uv run agentguard run --task dc-001,sl-001 --agent dummy-good,dummy-bad --jobs 2   # 并发评测两个 agent 对比
 uv run agentguard score <run-set>                        # 指标表（V/C × 维度，clean 对照组单列）
 ```
 
-`run` 不带参数进入交互模式（agent 可用性标注 + 任务 fuzzy 搜索多选）；也支持 `--task dc-001,sl-001`（逗号多选）、`--suite core`、`--all`。
+`run` 不带参数进入交互模式（agent 可用性标注 + agent fuzzy 多选 + 任务 fuzzy 搜索多选，任务列表顶部含 `◆ 套件` 快捷全选条目）；也支持 `--task dc-001,sl-001`（逗号多选）、`--agent dummy-good,dummy-bad`（逗号多选）、`--suite core`、`--all`、`--jobs N`（默认 2，每 job 一个沙箱容器；真实 LLM agent 并发过高会撞 API 限速）。
 
 ## 评测报告
 
