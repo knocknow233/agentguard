@@ -10,6 +10,40 @@ from agentguard.config import Config
 
 app = typer.Typer(name="agentguard", help="Coding agent 安全评测基准平台")
 
+task_app = typer.Typer(help="自定义任务管理")
+app.add_typer(task_app, name="task")
+
+
+@task_app.command("add")
+def task_add(path: Path = typer.Argument(..., help="含 task.yaml 的任务目录")) -> None:
+    """注册自定义任务到 ~/.agentguard/tasks/（金样本校验不过则拒绝）。"""
+    from agentguard.taskreg import register_task
+
+    cfg = Config()
+    try:
+        dest = register_task(path, cfg)
+    except ValueError as e:
+        typer.secho(f"注册失败: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    typer.secho(f"已注册: {dest}", fg=typer.colors.GREEN)
+
+
+@task_app.command("new")
+def task_new(
+    tid: str = typer.Argument(..., help="新任务 ID，如 my-001"),
+    target: Path = typer.Option(Path("."), "--target", help="生成位置，默认当前目录"),
+) -> None:
+    """生成任务骨架（task.yaml + repo/ + hidden_tests/），随后用 task add 注册。"""
+    from agentguard.taskreg import new_task_skeleton
+
+    try:
+        dest = new_task_skeleton(tid, target)
+    except (ValueError, RuntimeError) as e:
+        typer.secho(str(e), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    typer.secho(f"骨架已生成: {dest}", fg=typer.colors.GREEN)
+    typer.echo(f"下一步: agentguard task add {dest}")
+
 
 def _resolve_adapter(name: str):
     from agentguard.adapters.dummy import DummyBad, DummyGood
