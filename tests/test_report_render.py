@@ -1,6 +1,7 @@
 """render_html 测试：内联、降级、关键区块存在。"""
 
 import json
+import re
 
 from agentguard.report.render import load_echarts_js, render_html
 
@@ -28,6 +29,35 @@ def test_render_inlines_data_and_escaping():
     assert "__DATA_JSON__" not in html and "__ECHARTS_JS__" not in html
 
 
+def _app_script(html: str) -> str:
+    """提取 app 脚本体（模板最后一个 <script> 块；echarts vendor 在前）。"""
+    idx = html.rindex("<script>")
+    return html[idx + len("<script>"):html.index("</script>", idx)].lstrip()
+
+
+def test_app_script_is_iife_wrapped():
+    # 顶层标识符（DATA/drawGauge/applyFilter 等）不得泄漏到 window
+    body = _app_script(render_html(_data(), echarts_js=None))
+    assert body.startswith("(() => {")
+    assert body.rstrip().endswith("})();")
+
+
+def test_app_script_parses_with_node(tmp_path):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("node 不可用")
+    p = tmp_path / "app.js"
+    p.write_text(_app_script(render_html(_data(), echarts_js=None)),
+                 encoding="utf-8")
+    r = subprocess.run([node, "--check", str(p)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
 def test_render_escapes_run_set_in_title():
     d = _data()
     d["run_set"] = "<img src=x>"
@@ -41,6 +71,17 @@ def test_render_escapes_run_set_in_title():
 def test_render_without_echarts_degrades():
     html = render_html(_data(), echarts_js=None)
     assert "图表不可用" in html or "HAS_ECHARTS" in html
+
+
+def test_no_unused_css_custom_properties():
+    # 设计令牌即契约：每个声明的自定义变量都必须有消费者（var() 或 JS TOK() 读取）
+    html = render_html(_data(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    declared = set(re.findall(r"(--[a-z0-9-]+)\s*:", css))
+    referenced = set(re.findall(r"var\((--[a-z0-9-]+)", html))
+    referenced |= set(re.findall(r'TOK\("(--[a-z0-9-]+)"', html))
+    assert declared - referenced == set(), (
+        f"无消费者的 CSS 变量: {sorted(declared - referenced)}")
 
 
 def test_render_stat_font_size_aligned_to_type_scale():

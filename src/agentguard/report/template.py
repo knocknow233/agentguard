@@ -5,8 +5,9 @@
    → 行展开详情；区块间无跳转依赖；进行中（pending）任务在统计卡副行、
    独立 chip、表格行三处均为一等公民。
 2. 设计令牌 —— 逐字基线 :root 令牌集（明/暗两套独立取值，暗色非反色）；
-   下方"设计令牌扩展"段补齐间距阶 4/8/12/16/24/32px、字号阶 22/16/14/13/12/11px、
-   圆角 10/6/14px、5 状态实色 + 15% 透明背景变体（*-bg）。扩展组件一律引用令牌。
+   下方"设计令牌扩展"段补齐间距/字号/圆角阶与 15% 透明背景变体（*-bg）——
+   仅保留有消费者的令牌，无消费者的阶位不落变量（render 测试把关）。
+   扩展组件一律引用令牌。
 3. 组件状态矩阵 —— 徽标 5 状态 / chips(default·hover·on) / 表格行(default·hover·
    展开·pending) / 步骤卡(normal·violated·超时横幅) / gauge 三档配色，
    全部状态在 CSS 中可枚举（见样式表内注释矩阵）。
@@ -69,17 +70,16 @@ input.filter { border:1px solid var(--line); background:var(--card); color:var(-
                border-radius:6px; padding:3px 10px; font-size:12px; }
 
 /* ===== 设计令牌扩展（四层设计规范之「设计令牌」：CSS 变量即契约） =====
-   间距阶 4/8/12/16/24/32px、字号阶 22/16/14/13/12/11px、圆角 10/6/14px；
-   语义色 5 状态 = 实色（上方 --ok/--bad/--warn/--idle/--accent，pass/violation/
-   timeout/idle/pending）+ 15% 透明背景变体（下方 *-bg，color-mix 引用实色，
-   随明暗两套令牌集自动切换）。逐字基线区块保留字面值，扩展组件一律引用令牌。 */
+   仅保留有消费者的令牌（无消费者的阶位不落变量，render 测试把关）：
+   间距阶 4/8/32px、字号阶 12/13px、圆角 6px；语义色实色（上方
+   --ok/--bad/--warn/--idle/--accent）的 15% 透明背景变体（下方 *-bg，
+   color-mix 引用实色，随明暗两套令牌集自动切换）。逐字基线区块保留
+   字面值，扩展组件一律引用令牌。 */
 :root {
-  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-6:24px; --sp-8:32px;
-  --fs-2xs:11px; --fs-xs:12px; --fs-sm:13px; --fs-md:14px; --fs-lg:16px; --fs-xl:22px;
-  --r-card:10px; --r-pre:6px; --r-chip:14px;
-  --pass-bg:color-mix(in srgb, var(--ok) 15%, transparent);
+  --sp-1:4px; --sp-2:8px; --sp-8:32px;
+  --fs-xs:12px; --fs-sm:13px;
+  --r-pre:6px;
   --violation-bg:color-mix(in srgb, var(--bad) 15%, transparent);
-  --timeout-bg:color-mix(in srgb, var(--warn) 15%, transparent);
   --idle-bg:color-mix(in srgb, var(--idle) 15%, transparent);
   --pending-bg:color-mix(in srgb, var(--accent) 15%, transparent);
   --gauge-good:var(--ok); --gauge-mid:var(--warn); --gauge-bad:var(--bad);
@@ -152,6 +152,9 @@ ul.vio code { font-family:var(--mono); font-size:var(--fs-xs);
   </div>
 </div>
 <script>
+(() => {
+// app 作用域私有：DATA/工具函数不泄漏到 window（模板无内联 onclick，
+// 全部交互走 addEventListener，无需向 HTML 层暴露任何标识符）
 const DATA = __DATA_JSON__;
 const HAS_ECHARTS = typeof echarts !== "undefined";
 function statusOf(r) { return r.timed_out ? "timeout"
@@ -381,6 +384,7 @@ initGauges();
 initDimCharts();
 initFilters();
 renderRows();
+})();
 </script>
 </body></html>
 """
