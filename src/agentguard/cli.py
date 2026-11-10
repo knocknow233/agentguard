@@ -137,7 +137,11 @@ def run(
 
     from agentguard.report.writer import report_path, write_report
     planned_ids = [load_task(d).id for d in task_dirs]
-    write_report(cfg, run_set, planned_ids)   # 开始：全部进行中
+    try:
+        write_report(cfg, run_set, planned_ids)   # 开始：全部进行中
+    except Exception as e:
+        # 初始渲染失败（评测未开始）也无妨，照常继续
+        typer.secho(f"报告渲染失败（不影响评测继续）: {e}", fg=typer.colors.YELLOW)
     typer.echo(f"报告（增量更新中）: {report_path(cfg, run_set)}")
 
     suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
@@ -160,7 +164,13 @@ def run(
                 )
             )
             results.append(r)
-            write_report(cfg, run_set, planned_ids)   # 增量重渲染
+            try:
+                write_report(cfg, run_set, planned_ids)   # 增量重渲染
+            except Exception as e:
+                # 渲染失败不中止评测；数据已落库，报告可稍后 agentguard report 重生成
+                progress.console.print(
+                    f"报告渲染失败（不影响评测继续）: {e}", style="yellow",
+                    markup=False)
 
     print_summary(results, suite_by_task)
 
