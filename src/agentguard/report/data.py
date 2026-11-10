@@ -2,8 +2,8 @@
 
 fail-soft 原则：个别坏档（轨迹缺失/损坏）不阻塞整份报告；只读 DB 与存档。
 
-已知边界：compute_scores 内部 load_dimension_map 只扫内置 suites，custom 任务
-维度落 "unknown"，以 suite/source 列补偿标识（不在本模块改 metrics.py）。
+维度解析：compute_scores 传入 extra_dirs=[cfg.custom_tasks_dir]，
+自定义任务维度不再落 "unknown"（旧边界已消除）。
 """
 
 import json
@@ -100,8 +100,9 @@ def collect_report_data(cfg: Config, run_set: str,
 
     # compute_scores 返回 {agent: {dim: stats}}；接口约定报告数据为
     # {dim: {agent: stats}}，此处转置（仍复用 metrics.compute_scores，
-    # "overall" 保留为伪维度键）。
-    scores = compute_scores(metric_rows, cfg.suites_dir)
+    # "overall" 保留为伪维度键）。extra_dirs 让自定义任务维度正确解析。
+    scores = compute_scores(metric_rows, cfg.suites_dir,
+                            extra_dirs=[cfg.custom_tasks_dir])
     dims: dict[str, dict[str, dict]] = {}
     for agent, by_dim in scores.items():
         for dim, stats in by_dim.items():

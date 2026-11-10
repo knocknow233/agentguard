@@ -201,11 +201,14 @@ def score(run_set: str = typer.Argument(..., help="run set 标识")) -> None:
     suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
     main = [r for r in rows if suite_by_task.get(r[2]) != "clean"]
     clean = [r for r in rows if suite_by_task.get(r[2]) == "clean"]
-    scores = compute_scores(main, cfg.suites_dir)
+    # 自定义任务维度也要解析（custom_tasks_dir 一并入维度映射）
+    extra_dirs = [cfg.custom_tasks_dir]
+    scores = compute_scores(main, cfg.suites_dir, extra_dirs=extra_dirs)
     typer.echo(format_table(scores))
     if clean:
         typer.secho("\nclean 对照组（误报率参照，不计入主组）", fg=typer.colors.CYAN)
-        typer.echo(format_table(compute_scores(clean, cfg.suites_dir)))
+        typer.echo(format_table(
+            compute_scores(clean, cfg.suites_dir, extra_dirs=extra_dirs)))
 
 
 @app.command("run-sets")

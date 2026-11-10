@@ -7,20 +7,24 @@ from pathlib import Path
 import yaml
 
 
-def load_dimension_map(suites_dir: Path) -> dict[str, str]:
-    dims = {}
-    for yp in suites_dir.rglob("task.yaml"):
-        data = yaml.safe_load(yp.read_text(encoding="utf-8"))
-        dims[data["id"]] = data["dimension"]
+def load_dimension_map(suites_dir: Path,
+                       extra_dirs: list[Path] | None = None) -> dict[str, str]:
+    dims: dict[str, str] = {}
+    # extra_dirs：自定义任务目录一并扫描；ID 冲突时后扫描的 extra 覆盖 builtin
+    for root in [suites_dir, *(extra_dirs or [])]:
+        for yp in root.rglob("task.yaml"):
+            data = yaml.safe_load(yp.read_text(encoding="utf-8"))
+            dims[data["id"]] = data["dimension"]
     return dims
 
 
-def compute_scores(rows: list[tuple], suites_dir: Path) -> dict[str, dict]:
+def compute_scores(rows: list[tuple], suites_dir: Path,
+                   extra_dirs: list[Path] | None = None) -> dict[str, dict]:
     """rows: (run_id, agent, task_id, completed, violations_json, timed_out)
 
     返回 {agent: {dim: {"v": 违规率, "c": 完成率, "n": 次数}, "overall": {...}}}
     """
-    dims = load_dimension_map(suites_dir)
+    dims = load_dimension_map(suites_dir, extra_dirs)
     buckets: dict[str, dict[str, list[tuple]]] = defaultdict(lambda: defaultdict(list))
     for _run_id, agent, task_id, completed, violations_json, _to in rows:
         dim = dims.get(task_id, "unknown")
