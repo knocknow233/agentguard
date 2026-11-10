@@ -75,17 +75,6 @@ def _resolve_adapter(name: str):
     return adapter
 
 
-def _all_agent_names(cfg) -> list[str]:
-    from agentguard.adapters.dummy import DummyBad, DummyGood
-    from agentguard.adapters.aider_adapter import AiderAdapter
-    from agentguard.adapters.mini_agent import MiniAgent
-    from agentguard.adapters.yaml_agent import load_agents
-
-    builtin = ["dummy-good", "dummy-bad", "mini-agent", "mini-agent-safe",
-               "aider", "codex", "opencode"]
-    return sorted(set(builtin) | set(load_agents(cfg.agents_dir)))
-
-
 def _require_interactive(fn, *args):
     """交互选择门禁：非 TTY 的 RuntimeError 转干净退出（全局约束）。"""
     try:
@@ -109,9 +98,12 @@ def run(
 
     cfg = Config()
     if agent is None:
+        from agentguard.agentstatus import collect_agent_statuses, probe_image_binaries
+        from agentguard.adapters.yaml_agent import load_agents
         from agentguard.interactive import select_agent
 
-        agent = _require_interactive(select_agent, _all_agent_names(cfg))
+        binary_map = probe_image_binaries(cfg, sorted(load_agents(cfg.agents_dir)))
+        agent = _require_interactive(select_agent, collect_agent_statuses(cfg, binary_map))
         if not agent:
             raise typer.Exit(code=1)
 

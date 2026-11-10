@@ -55,7 +55,7 @@ def test_run_unknown_task_id_exits_2(env):
 
 
 def test_run_no_selection_exits_2(env, monkeypatch):
-    # 无 TTY 时交互选择直接报错退出（questionary 门禁）
+    # 无 TTY 时交互选择直接报错退出（interactive 门禁）
     import agentguard.interactive as interactive
     monkeypatch.setattr(interactive, "require_tty",
                         lambda: (_ for _ in ()).throw(RuntimeError("非 TTY")))

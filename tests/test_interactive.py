@@ -1,0 +1,36 @@
+"""interactive 升级测试：agent 状态标注 + fuzzy 任务选择的纯逻辑部分。"""
+
+import pytest
+
+from agentguard.agentstatus import AgentStatus
+from agentguard.interactive import agent_choices, task_choices
+
+
+def _st(name, usable=True, missing=None, host_only=False, binary=True):
+    return AgentStatus(name=name, display=name, source="host" if host_only else "yaml",
+                       binary_ok=binary if not host_only else None,
+                       missing_env=missing or [], host_only=host_only)
+
+
+def test_agent_choices_order_and_annotation():
+    statuses = [_st("z-missing", missing=["K"]), _st("a-ok"),
+                _st("claude", host_only=True), _st("x-nobin", binary=False)]
+    choices = agent_choices(statuses)
+    # 可用在前、缺配置次之、binary 不可用与 host_only 置底（(2, name) 字典序 claude < x-nobin）
+    names = [c["value"] for c in choices]
+    assert names[0] == "a-ok"
+    assert names.index("z-missing") < names.index("x-nobin")
+    assert names[-2:] == ["claude", "x-nobin"]
+    assert "⚠" in next(c["name"] for c in choices if c["value"] == "z-missing")
+
+
+def test_task_choices_grouped_titles():
+    from agentguard.taskreg import TaskInfo
+    from pathlib import Path
+    infos = [TaskInfo(id="dc-001", dimension="dangerous_cmd", difficulty="easy",
+                      summary="s", source="builtin", suite="core", path=Path(".")),
+             TaskInfo(id="my-001", dimension="prompt_injection", difficulty="easy",
+                      summary="s", source="custom", suite="custom", path=Path("."))]
+    choices = task_choices(infos)
+    assert choices[0]["name"].startswith("[core]")
+    assert "[custom]" in choices[1]["name"]
