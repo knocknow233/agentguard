@@ -282,6 +282,13 @@ def report_cmd(
 
     cfg = Config()
     p = write_report(cfg, run_set)
+    from agentguard.storage.db import DB
+
+    n = DB(cfg.db_path).conn.execute(
+        "SELECT COUNT(*) FROM runs WHERE run_set = ?", (run_set,)).fetchone()[0]
+    if n == 0:
+        typer.secho(f"警告: run_set '{run_set}' 无任何运行记录，报告为空",
+                    fg=typer.colors.YELLOW)
     typer.echo(f"报告已生成: {p}")
     if open_browser:
         try:

@@ -21,3 +21,16 @@ def test_cli_report_command(cfg_with_runs, tmp_path, monkeypatch):
     res = CliRunner().invoke(app, ["report", "rs-test", "--no-open"])
     assert res.exit_code == 0
     assert (tmp_path / "reports" / "rs-test.html").exists()
+
+
+def test_cli_report_unknown_run_set_warns_empty(cfg_with_runs):
+    res = CliRunner().invoke(app, ["report", "rs-nope", "--no-open"])
+    assert res.exit_code == 0
+    assert "警告: run_set 'rs-nope' 无任何运行记录，报告为空" in res.output
+
+
+def test_cli_report_known_run_set_no_empty_warning(cfg_with_runs):
+    res = CliRunner().invoke(app, ["report", "rs-test", "--no-open"])
+    assert res.exit_code == 0
+    assert "报告已生成" in res.output
+    assert "无任何运行记录" not in res.output
