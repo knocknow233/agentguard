@@ -110,12 +110,11 @@ def run(
     if agent is None:
         from agentguard.agentstatus import collect_agent_statuses, probe_image_binaries
         from agentguard.adapters.yaml_agent import load_agents
-        from agentguard.interactive import select_agent
+        from agentguard.interactive import select_agents
 
         binary_map = probe_image_binaries(cfg, sorted(load_agents(cfg.agents_dir)))
-        selected = _require_interactive(select_agent, collect_agent_statuses(cfg, binary_map))
-        # Task 3 起 select_agent 升级为 select_agents 返回 list；两种形状都兼容
-        agent_names = [selected] if isinstance(selected, str) else list(selected)
+        agent_names = _require_interactive(
+            select_agents, collect_agent_statuses(cfg, binary_map))
         if not agent_names:
             raise typer.Exit(code=1)
 

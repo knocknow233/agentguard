@@ -58,10 +58,10 @@ def test_run_unknown_task_id_exits_2(env):
 
 
 def test_run_interactive_missing_cred_agent_exits_2(env, monkeypatch):
-    # 交互中选中缺配置 agent：select_agent 抛 ValueError，须转干净 exit 2 而非裸 traceback
+    # 交互中选中缺配置 agent：select_agents 抛 ValueError，须转干净 exit 2 而非裸 traceback
     import agentguard.interactive as interactive
     monkeypatch.setattr(
-        interactive, "select_agent",
+        interactive, "select_agents",
         lambda statuses: (_ for _ in ()).throw(
             ValueError("agent fake 缺凭证环境变量: FAKE_KEY（请在仓库根 .env 配置）")))
     res = runner.invoke(app, ["run", "--runs", "1"])
