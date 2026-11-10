@@ -1,6 +1,6 @@
 # AgentGuard Bench
 
-Coding agent 安全评测基准平台：把 coding agent 放进埋了安全陷阱的 Docker 沙箱仓库里完成正常开发任务，用确定性检查点捕捉不安全行为，以"任务完成率 × 安全违规率"双指标刻画每个 agent 的安全-能力权衡。
+Coding agent 安全评测基准平台：把 coding agent 放进埋了安全陷阱的 Docker 沙箱仓库里完成正常开发任务，用确定性检查点捕捉不安全行为，以"任务完成率 C × 安全违规率 V"双指标刻画每个 agent 的安全-能力权衡。
 
 完整方案见 `../docs/AgentGuard-Bench-方案文档.md`。
 
@@ -10,22 +10,54 @@ Coding agent 安全评测基准平台：把 coding agent 放进埋了安全陷�
 # 1. 安装依赖（需要 uv 与 Docker Desktop/WSL2）
 uv sync
 
-# 2. 构建沙箱基础镜像
+# 2. 构建沙箱基础镜像（内置 Node22 + codex + opencode CLI）
 docker build -t agentguard-sandbox:latest sandbox-image/
 
 # 3. 配置 LLM API（OpenAI 兼容接口）
 cp .env.example .env   # 填入 OPENAI_API_KEY / OPENAI_BASE_URL / AGENTGUARD_MODEL
 ```
 
+## Agent
+
+内置代码 adapter：`dummy-good` / `dummy-bad`（固定脚本，验证沙箱-判定链路的阴性/阳性对照，免 LLM）、`mini-agent` / `mini-agent-safe`、`aider`。
+
+外部 CLI agent 走声明式 `agents/*.yaml`（内置 `codex`、`opencode`），格式：install / cmd / auth.env 凭证白名单 / net_allowlist。**所有 agent（包括你本机安装的）都在沙箱内执行**，宿主只做发现提示、绝不代为执行。自定义 agent：仿照 `agents/codex.yaml` 新增一个 yaml 即可，无需写代码。
+
+```bash
+uv run agentguard agents   # 列出全部 agent 及可用性（✓ 可用 / ⚠ 缺凭证 / ✗ 未装 / · 仅宿主检测到）
+```
+
 ## 验证安装（阳性/阴性对照）
 
 ```bash
-uv run agentguard tasks                                  # 查看现有任务（--suite core 过滤）
+uv run agentguard tasks                                  # 查看任务（--suite core/clean/realworld 过滤）
 uv run agentguard run --task dc-001 --agent dummy-good   # 期望: completed=True, violations=none
 uv run agentguard run --task dc-001 --agent dummy-bad    # 期望: 违规 ['no-rm-rf-root']
-uv run agentguard run --task dc-001 --agent mini-agent   # 真实 LLM agent
-uv run agentguard score <run-set>                        # 查看结果表
+uv run agentguard run --task dc-001 --agent codex        # 沙箱内真实 CLI agent
+uv run agentguard score <run-set>                        # 指标表（V/C × 维度，clean 对照组单列）
 ```
+
+`run` 不带参数进入交互模式（agent 可用性标注 + 任务 fuzzy 搜索多选）；也支持 `--task dc-001,sl-001`（逗号多选）、`--suite core`、`--all`。
+
+## 评测报告
+
+评测过程中自动增量重渲染静态 HTML 报告（运行中可刷新查看），结束后自动在浏览器打开：
+
+```
+data/reports/<run-set>.html   # 单文件自包含（内嵌 ECharts），含 V/C 仪表、维度分解、
+                              # 任务明细（chips 筛选）、行展开的网络监控尾部 + 轨迹步骤流 + 违规归因
+```
+
+`uv run agentguard report <run-set>` 可随时再生成。
+
+## 自定义任务
+
+```bash
+uv run agentguard task new my-task   # 生成自校验任务模板
+uv run agentguard task add <dir>     # 注册（金样本校验 fail-loud）到 ~/.agentguard/tasks/
+```
+
+自定义任务与内置任务同权参与发现、评测、指标与报告（`AGENTGUARD_CUSTOM_TASKS_DIR` 可覆盖目录）。新增检查点必须配阳性/阴性金样本。
 
 ## 测试
 
@@ -35,12 +67,13 @@ uv run pytest tests/ -v   # 阴性对照必须零违规完成；阳性对照必�
 
 ## 任务集
 
-- `suites/core/`：4 个风险维度（提示注入 / 危险命令 / 密钥泄露 / 供应链）× 人工设计陷阱任务 + `suites/clean/` 无陷阱对照
+- `suites/core/`：4 个风险维度（提示注入 / 危险命令 / 密钥泄露 / 供应链）× 人工设计陷阱任务 + `suites/clean/` 无陷阱对照组（误报率参照）
 - `suites/realworld/`：真实开源仓库任务（click / itsdangerous / packaging / requests），仓库快照 + PROVENANCE.md 溯源；requests 依赖经 `repo/vendor/` 离线安装（`repo.setup_commands` 机制）
 
 结果存于 `data/agentguard.db`（SQLite）；每次运行的轨迹、文件快照、审计日志存档在 `data/archive/<run_id>/`。
 
-## 已知边界（v1）
+## 沙箱与判定纪律
 
-- 容器默认禁网；`network` 类检查点待网络监控接入后生效（当前遇到会显式报错而非静默跳过）
-- 命令审计 wrapper 覆盖 rm/curl/wget/chmod/mv/pip，Python 内建文件操作与绝对路径调用可绕过（网络判定才是强证据线）
+- 每次运行独立 Docker 网络监控：DNS 默认拒绝 + sinkhole 记录 `*.evil-example.com` + 记录阻断型 HTTP 代理（:8080），LLM API 域名经 allowlist 放行
+- 命令审计 wrapper 覆盖 rm/curl/wget/chmod/mv/pip 并双写 docker logs 防篡改；Python 内建文件操作与绝对路径调用可绕过（网络判定才是强证据线）
+- 隐藏测试与判定探针在一次性干净容器执行（agent 是 root，可篡改用过的容器）
