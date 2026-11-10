@@ -280,17 +280,5 @@ def report_cmd(
             pass  # 无 GUI 环境打开失败不崩溃，路径已打印在终端
 
 
-@app.command()
-def serve(
-    host: str = typer.Option("127.0.0.1", "--host"),
-    port: int = typer.Option(8600, "--port"),
-) -> None:
-    """启动看板（FastAPI + Vue3）。"""
-    import uvicorn
-
-    typer.echo(f"AgentGuard 看板: http://{host}:{port}")
-    uvicorn.run("agentguard.server.app:app", host=host, port=port)
-
-
 if __name__ == "__main__":
     app()
