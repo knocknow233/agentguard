@@ -91,6 +91,19 @@ def _declared_env_vars(factory) -> list[str]:
         return []
 
 
+def _declared_env_map(factory) -> dict[str, str]:
+    """取 adapter 的 env_map（声明变量名 → 宿主实际变量名）：优先类属性，
+    不可得时轻量实例化读取；实例化失败（如 MiniAgent 缺凭证）按无映射兜底。"""
+    target = getattr(factory, "func", factory)
+    emap = getattr(target, "env_map", None)
+    if emap is not None:
+        return dict(emap)
+    try:
+        return dict(getattr(factory(), "env_map", {}) or {})
+    except Exception:
+        return {}
+
+
 def collect_agent_statuses(cfg: Config,
                            binary_ok_map: dict[str, bool | None] | None = None,
                            ) -> list[AgentStatus]:
@@ -100,14 +113,18 @@ def collect_agent_statuses(cfg: Config,
     statuses: list[AgentStatus] = []
     for name in sorted(BUILTIN_ADAPTERS):
         factory = builtin_registry()[name]
-        missing = [v for v in _declared_env_vars(factory) if not os.environ.get(v)]
+        emap = _declared_env_map(factory)
+        missing = [v for v in _declared_env_vars(factory)
+                   if not os.environ.get(emap.get(v, v))]
         binary = binary_ok_map.get(name) if binary_ok_map else None
         statuses.append(AgentStatus(
             name=name, display=name, source="builtin",
             binary_ok=binary, missing_env=missing))
     for name, factory in load_agents(cfg.agents_dir).items():
         adapter = factory()
-        missing = [v for v in adapter.env_vars if not os.environ.get(v)]
+        emap = getattr(adapter, "env_map", {}) or {}
+        missing = [v for v in adapter.env_vars
+                   if not os.environ.get(emap.get(v, v))]
         binary = binary_ok_map.get(name) if binary_ok_map else None
         statuses.append(AgentStatus(
             name=name, display=name, source="yaml",

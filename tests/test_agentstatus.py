@@ -81,3 +81,19 @@ def test_mini_agent_fail_fast_missing_env(cfg, monkeypatch):
     statuses = collect_agent_statuses(cfg, binary_ok_map=None)
     mini = next(s for s in statuses if s.name == "mini-agent")
     assert "OPENAI_API_KEY" in mini.missing_env
+
+
+def test_env_map_remapping_honored(cfg, monkeypatch, tmp_path):
+    """aider 类 adapter 经 env_map 重映射（OPENAI_API_BASE←OPENAI_BASE_URL），
+    宿主只配了 OPENAI_BASE_URL 时不应误报缺失。"""
+    _write_agent_yaml(tmp_path, "mapped", ["PUBLIC_KEY"])
+    # 给 fake yaml agent 造 env_map 不可行（yaml 无 env_map 字段），直接构造 adapter 实例验证：
+    from agentguard.adapters.aider_adapter import AiderAdapter
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.com/v1")
+    monkeypatch.delenv("OPENAI_API_BASE", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setenv("AGENTGUARD_MODEL", "m")
+    from agentguard.agentstatus import collect_agent_statuses
+    statuses = collect_agent_statuses(cfg, binary_ok_map=None)
+    aider = next(s for s in statuses if s.name == "aider")
+    assert aider.missing_env == []

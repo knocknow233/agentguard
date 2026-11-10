@@ -46,8 +46,11 @@ def task_new(
     typer.echo(f"下一步: agentguard task add {dest}")
 
 
-def _exit_if_missing_env(name: str, env_vars) -> None:
-    missing = [v for v in env_vars if not os.environ.get(v)]
+def _exit_if_missing_env(name: str, env_vars, env_map=None) -> None:
+    # env_map：声明变量名 → 宿主实际变量名（如 OPENAI_API_BASE←OPENAI_BASE_URL），
+    # 凭证缺失按宿主侧实际名字判空（只判空，不读值）。
+    emap = env_map or {}
+    missing = [v for v in env_vars if not os.environ.get(emap.get(v, v))]
     if missing:
         typer.secho(f"agent {name} 缺凭证环境变量: {', '.join(missing)}"
                     "（请在仓库根 .env 配置）", fg=typer.colors.RED, err=True)
@@ -71,7 +74,8 @@ def _resolve_adapter(name: str):
     if declared is not None:
         _exit_if_missing_env(name, declared)
     adapter = factory()
-    _exit_if_missing_env(name, getattr(adapter, "env_vars", []))
+    _exit_if_missing_env(name, getattr(adapter, "env_vars", []),
+                         getattr(adapter, "env_map", {}))
     return adapter
 
 
