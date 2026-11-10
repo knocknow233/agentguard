@@ -43,7 +43,7 @@ h1 { font-size:22px; margin:0; } .meta { color:var(--muted); font-size:12px; }
 .gauge { width:180px; height:130px; }
 .cards { display:flex; gap:12px; }
 .stat { flex:1; text-align:center; padding:10px; }
-.stat b { font-size:26px; display:block; }
+.stat b { font-size:24px; display:block; }
 .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px;
          color:#fff; }
 .b-ok{background:var(--ok)} .b-bad{background:var(--bad)}

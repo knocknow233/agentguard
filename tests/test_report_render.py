@@ -28,9 +28,25 @@ def test_render_inlines_data_and_escaping():
     assert "__DATA_JSON__" not in html and "__ECHARTS_JS__" not in html
 
 
+def test_render_escapes_run_set_in_title():
+    d = _data()
+    d["run_set"] = "<img src=x>"
+    html = render_html(d, echarts_js=None)
+    # 原始序列在任何位置都不得出现（title 侧 html.escape，JSON 侧 \u003c 兜底）
+    assert "<img src=x>" not in html
+    title = html.split("<title>", 1)[1].split("</title>", 1)[0]
+    assert "&lt;img src=x&gt;" in title
+
+
 def test_render_without_echarts_degrades():
     html = render_html(_data(), echarts_js=None)
     assert "图表不可用" in html or "HAS_ECHARTS" in html
+
+
+def test_render_stat_font_size_aligned_to_type_scale():
+    html = render_html(_data(), echarts_js=None)
+    assert ".stat b { font-size:24px" in html
+    assert "26px" not in html  # 26px 游离于字号阶（22/16/14/13/12/11px）之外
 
 
 def test_render_no_placeholder_collision_with_json():

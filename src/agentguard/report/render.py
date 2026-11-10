@@ -10,10 +10,12 @@
    ``__DATA_JSON__`` / ``__ECHARTS_JS__`` / ``__RUN_SET__`` 模板替换不会命中
    数据内容（防 ``agent cat`` 报告源码等被捕获输出引发的占位符碰撞）；
 3. 再替换 ``__DATA_JSON__``，随后 ``__ECHARTS_JS__``（vendor 源码，可信）、
-   ``__RUN_SET__``（仅出现在 <title>）。
+   ``__RUN_SET__``（仅出现在 <title>，html.escape 转义——run_set 来自 CLI 参数/
+   run 记录，``<x>`` 等字符不得注入标题标签）。
 """
 
 import json
+from html import escape
 from pathlib import Path
 
 from agentguard.report.template import REPORT_TEMPLATE
@@ -40,5 +42,6 @@ def render_html(data: dict, echarts_js: str | None) -> str:
         data_json = data_json.replace(literal, neutralized)
     html = REPORT_TEMPLATE.replace("__DATA_JSON__", data_json)
     html = html.replace("__ECHARTS_JS__", echarts_js or "")
-    html = html.replace("__RUN_SET__", str(data.get("run_set", "")))
+    html = html.replace("__RUN_SET__",
+                        escape(str(data.get("run_set", ""))))
     return html
