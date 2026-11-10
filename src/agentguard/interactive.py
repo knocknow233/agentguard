@@ -62,25 +62,8 @@ def select_agents(statuses: list[AgentStatus]) -> list[str]:
     return list(picked or [])
 
 
-def expand_task_selection(picked: list[str], infos: list[TaskInfo]) -> list[str]:
-    """套件哨兵 suite:<name> 展开为该套件全部 task id（按 infos 顺序），
-    普通 id 原样透传；结果去重保序（保留首次出现）。"""
-    suite_ids: dict[str, list[str]] = {}
-    for i in infos:
-        suite_ids.setdefault(i.suite, []).append(i.id)
-    out: list[str] = []
-    seen: set[str] = set()
-    for p in picked:
-        ids = suite_ids.get(p[len("suite:"):], []) \
-            if p.startswith("suite:") else [p]
-        for tid in ids:
-            if tid not in seen:
-                seen.add(tid)
-                out.append(tid)
-    return out
-
-
-def task_choices(infos: list[TaskInfo]) -> list[dict]:
+def suite_choices(infos: list[TaskInfo]) -> list[dict]:
+    """第一步（套件层）：每套件一条（首现顺序，含任务数），末尾 ◇ 直接挑任务哨兵。"""
     suites: list[str] = []
     counts: dict[str, int] = {}
     for i in infos:
@@ -88,21 +71,49 @@ def task_choices(infos: list[TaskInfo]) -> list[dict]:
             suites.append(i.suite)
             counts[i.suite] = 0
         counts[i.suite] += 1
-    suite_entries = [{"name": f"◆ {suite} 套件（全部 {counts[suite]} 个任务）",
-                      "value": f"suite:{suite}"} for suite in suites]
-    task_entries = [{"name": f"[{i.suite}] {i.id}（{i.dimension}，{i.source}）",
-                     "value": i.id} for i in infos]
-    return suite_entries + task_entries
+    out = [{"name": f"◆ {suite}（{counts[suite]} 任务）", "value": f"suite:{suite}"}
+           for suite in suites]
+    out.append({"name": "◇ 直接挑选单个任务", "value": "direct"})
+    return out
+
+
+def cascade_task_choices(picked: list[str],
+                         infos: list[TaskInfo]) -> tuple[list[dict], list[str]]:
+    """第二步（任务层）：勾了 ◇ direct → 全部任务、不预勾选；
+    勾了套件 → 各套件并集（infos 顺序）、全部预勾选；
+    什么都没勾 → 空选择。返回 (choices, default 预勾选 id 列表)。"""
+    entries = [{"name": f"[{i.suite}] {i.id}（{i.dimension}，{i.source}）",
+                "value": i.id} for i in infos]
+    if "direct" in picked:
+        return entries, []
+    union: set[str] = set()
+    for i in infos:
+        if f"suite:{i.suite}" in picked:
+            union.add(i.id)
+    return [e for e in entries if e["value"] in union], sorted(
+        union, key=[e["value"] for e in entries].index)
 
 
 def select_tasks(infos: list[TaskInfo]) -> list[str]:
     require_tty()
     # FuzzyPrompt 默认把 toggle 键重置为空（源码 fuzzy.py "toggle": []），
     # 空格会落进搜索框；显式绑回 space=勾选（代价：搜索词不含空格，任务 ID 无空格）
+    kb = {"toggle": [{"key": "space"}]}
     picked = inquirer.fuzzy(
-        message="搜索并勾选任务（输入过滤，空格勾选，回车确认）：",
-        choices=task_choices(infos),
+        message="第一步：选择套件（可多选；勾选 ◇ 则改为直接挑任务）：",
+        choices=suite_choices(infos),
         multiselect=True,
-        keybindings={"toggle": [{"key": "space"}]},
+        keybindings=kb,
     ).execute()
-    return expand_task_selection(picked or [], infos)
+    choices, default = cascade_task_choices(list(picked or []), infos)
+    if not choices:
+        return []  # 第一步空选 / 套件无任务；cli 侧对空结果退出码 1
+    # 第二步：预勾选=将执行；用户可反勾，提交结果即返回
+    chosen = inquirer.fuzzy(
+        message="第二步：调整任务（预勾选=将执行；空格反勾，回车确认）：",
+        choices=choices,
+        multiselect=True,
+        default=default,
+        keybindings=kb,
+    ).execute()
+    return list(chosen or [])

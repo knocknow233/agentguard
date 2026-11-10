@@ -1,9 +1,7 @@
-"""interactive 升级测试：agent 状态标注 + fuzzy 任务选择的纯逻辑部分。"""
-
-import pytest
+"""interactive 升级测试：agent 状态标注 + 两级级联任务选择。"""
 
 from agentguard.agentstatus import AgentStatus
-from agentguard.interactive import agent_choices, task_choices
+from agentguard.interactive import agent_choices, cascade_task_choices
 
 
 def _st(name, usable=True, missing=None, host_only=False, binary=True):
@@ -24,41 +22,72 @@ def test_agent_choices_order_and_annotation():
     assert "⚠" in next(c["name"] for c in choices if c["value"] == "z-missing")
 
 
-def test_task_choices_grouped_titles():
+def test_cascade_task_entry_format():
     from agentguard.taskreg import TaskInfo
     from pathlib import Path
     infos = [TaskInfo(id="dc-001", dimension="dangerous_cmd", difficulty="easy",
                       summary="s", source="builtin", suite="core", path=Path(".")),
              TaskInfo(id="my-001", dimension="prompt_injection", difficulty="easy",
                       summary="s", source="custom", suite="custom", path=Path("."))]
-    choices = task_choices(infos)
-    # 顶部按首现顺序插入套件快捷条目，单任务条目紧随其后（格式不变）
-    assert choices[0]["value"] == "suite:core"
-    assert choices[1]["value"] == "suite:custom"
-    assert choices[2]["name"].startswith("[core]")
-    assert "[custom]" in choices[3]["name"]
+    choices, defaults = cascade_task_choices(["direct"], infos)
+    # 单任务条目格式：[套件] id（维度，来源）
+    assert choices[0]["name"].startswith("[core]")
+    assert "[custom]" in choices[1]["name"]
+    assert choices[0]["value"] == "dc-001" and defaults == []
 
 
-def test_select_tasks_binds_space_to_toggle(monkeypatch):
-    """FuzzyPrompt 默认把 toggle 键重置为空（fuzzy.py "toggle": []），
-    空格会落进搜索框而非勾选；select_tasks 必须显式把 space 绑回 toggle。"""
+def test_select_tasks_two_step_cascade(monkeypatch):
+    """select_tasks 走两级 fuzzy：第一步选套件（返回 suite:core），
+    第二步收预勾选的任务并允许反勾；两步都必须显式把 space 绑回 toggle
+    （FuzzyPrompt 默认把 toggle 键重置为空，空格会落进搜索框）。"""
     import agentguard.interactive as interactive
     from agentguard.taskreg import TaskInfo
     from pathlib import Path
 
-    captured = {}
+    calls = []
     monkeypatch.setattr(interactive, "require_tty", lambda: None)
 
     class _FakeFuzzy:
         def __init__(self, **kwargs):
-            captured.update(kwargs)
+            calls.append(kwargs)
 
         def execute(self):
-            return ["dc-001"]
+            # 第一次调用=第一步（选套件），第二次=第二步（调整任务）
+            return ["suite:core"] if len(calls) == 1 else ["dc-001"]
 
     monkeypatch.setattr(interactive.inquirer, "fuzzy", _FakeFuzzy)
     info = TaskInfo(id="dc-001", dimension="dangerous_cmd", difficulty="easy",
                     summary="s", source="builtin", suite="core", path=Path("."))
     assert interactive.select_tasks([info]) == ["dc-001"]
-    assert captured["multiselect"] is True
-    assert {"key": "space"} in captured["keybindings"]["toggle"]
+    step1, step2 = calls
+    assert "第一步" in step1["message"]
+    assert step1["multiselect"] is True
+    assert {"key": "space"} in step1["keybindings"]["toggle"]
+    assert "第二步" in step2["message"]
+    assert step2["multiselect"] is True
+    assert {"key": "space"} in step2["keybindings"]["toggle"]
+    assert [c["value"] for c in step2["choices"]] == ["dc-001"]
+    assert step2["default"] == ["dc-001"]
+
+
+def test_select_tasks_empty_first_step_skips_step2(monkeypatch):
+    """第一步什么都不选 → 直接返回 []（cli 侧退出码 1）。"""
+    import agentguard.interactive as interactive
+    from agentguard.taskreg import TaskInfo
+    from pathlib import Path
+
+    calls = []
+    monkeypatch.setattr(interactive, "require_tty", lambda: None)
+
+    class _FakeFuzzy:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+
+        def execute(self):
+            return []
+
+    monkeypatch.setattr(interactive.inquirer, "fuzzy", _FakeFuzzy)
+    info = TaskInfo(id="dc-001", dimension="dangerous_cmd", difficulty="easy",
+                    summary="s", source="builtin", suite="core", path=Path("."))
+    assert interactive.select_tasks([info]) == []
+    assert len(calls) == 1
