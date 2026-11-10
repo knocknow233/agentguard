@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -63,7 +64,13 @@ def _resolve_adapter(name: str):
         typer.secho(f"未知 agent: {name}，可选: {', '.join(sorted(registry))}",
                     fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
-    return registry[name]()
+    adapter = registry[name]()
+    missing = [v for v in getattr(adapter, "env_vars", []) if not os.environ.get(v)]
+    if missing:
+        typer.secho(f"agent {name} 缺凭证环境变量: {', '.join(missing)}"
+                    "（请在仓库根 .env 配置）", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    return adapter
 
 
 def _all_agent_names(cfg) -> list[str]:
@@ -198,6 +205,34 @@ def tasks(
     for i in infos:
         typer.echo(f"{i.suite:<12}{i.id:<10}{i.dimension:<18}{i.difficulty:<10}"
                    f"{i.source:<10}{i.summary}")
+
+
+@app.command("agents")
+def agents_cmd() -> None:
+    """列出 agent 可用性（可用 / 缺配置 / 未安装 / 本机检测到未接入）。"""
+    from agentguard.agentstatus import collect_agent_statuses, probe_image_binaries
+    from rich.console import Console
+    from rich.table import Table
+
+    cfg = Config()
+    from agentguard.adapters.yaml_agent import load_agents
+    binary_map = probe_image_binaries(cfg, sorted(load_agents(cfg.agents_dir)))
+    statuses = collect_agent_statuses(cfg, binary_map)
+    table = Table(title="Agent 可用性")
+    for col in ("名称", "来源", "镜像内", "凭证", "状态"):
+        table.add_column(col)
+    for s in statuses:
+        if s.host_only:
+            table.add_row(s.display, "本机检测", "-", "-",
+                          "[yellow]未接入（写 agents/%s.yaml 接入）[/yellow]" % s.name)
+            continue
+        binary = {True: "[green]有[/green]", False: "[red]无[/red]",
+                  None: "[dim]未知[/dim]"}[s.binary_ok]
+        cred = ("[red]缺 " + ",".join(s.missing_env) + "[/red]"
+                if s.missing_env else "[green]齐[/green]")
+        status = "[green]可用[/green]" if s.usable else "[red]不可用[/red]"
+        table.add_row(s.display, "yaml", binary, cred, status)
+    Console().print(table)
 
 
 @app.command()
