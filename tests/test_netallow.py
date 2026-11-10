@@ -1,7 +1,5 @@
 """netallow 通用放行 helper 测试：LLM API 域名必须绕过记录阻断代理。"""
 
-import pytest
-
 from agentguard.adapters.netallow import llm_no_proxy_host, no_proxy_extra
 
 

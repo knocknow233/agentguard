@@ -136,3 +136,23 @@ def test_setup_git_init_raises_runtime_error_on_failure():
                                      git_init=True, net_allow_base_url=False))
     with pytest.raises(RuntimeError, match="git init 失败"):
         a.setup(FakeSandbox(), _task())
+
+
+def test_builtin_agent_yamls_load():
+    """内置 agents/*.yaml 必须始终可加载——cli._resolve_adapter 每次调用
+    都 eager 加载它们，单个坏 yaml 会拖垮所有 agent 的 CLI 运行。"""
+    from agentguard.adapters.yaml_agent import load_agents
+
+    agents = load_agents(Path(__file__).resolve().parent.parent / "agents")
+    assert {"codex", "opencode"} <= set(agents)
+
+
+def test_builtin_agent_yamls_resolve_to_cli_adapters():
+    from agentguard.adapters.cli_adapter import CliAdapter
+    from agentguard.adapters.yaml_agent import load_agents
+
+    agents = load_agents(Path(__file__).resolve().parent.parent / "agents")
+    for name, factory in agents.items():
+        adapter = factory()
+        assert isinstance(adapter, CliAdapter)
+        assert adapter.name == name
