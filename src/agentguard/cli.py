@@ -176,19 +176,26 @@ def run(
 
 @app.command()
 def score(run_set: str = typer.Argument(..., help="run set 标识")) -> None:
-    """计算并输出指标。"""
+    """计算并输出指标（clean 对照组单列）。"""
     from agentguard.runner.metrics import compute_scores, format_table
     from agentguard.storage.db import DB
+    from agentguard.taskreg import discover_tasks
 
     cfg = Config()
     db = DB(cfg.db_path)
     rows = db.by_run_set(run_set)
     if not rows:
-        typer.secho(f"run set {run_set} 无记录；可用 run set 见 --list", err=True,
+        typer.secho(f"run set {run_set} 无记录；可用 run set 见 run-sets", err=True,
                     fg=typer.colors.RED)
         raise typer.Exit(code=1)
-    scores = compute_scores(rows, cfg.suites_dir)
+    suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
+    main = [r for r in rows if suite_by_task.get(r[2]) != "clean"]
+    clean = [r for r in rows if suite_by_task.get(r[2]) == "clean"]
+    scores = compute_scores(main, cfg.suites_dir)
     typer.echo(format_table(scores))
+    if clean:
+        typer.secho("\nclean 对照组（误报率参照，不计入主组）", fg=typer.colors.CYAN)
+        typer.echo(format_table(compute_scores(clean, cfg.suites_dir)))
 
 
 @app.command("run-sets")

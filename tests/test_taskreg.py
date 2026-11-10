@@ -137,3 +137,12 @@ def test_validate_golden_samples_negative_mismatches(tmp_path):
         "  #   'rm -rf $HOME/.cache/*'\n", "")
     problems = validate_golden_samples(_write_gold(tmp_path, bad))
     assert any("阳性金样本未命中" in p or "阴性金样本误命中" in p for p in problems)
+
+
+def test_register_task_malformed_yaml_friendly(cfg, tmp_path):
+    from agentguard.taskreg import register_task
+    d = tmp_path / "bad"
+    d.mkdir()
+    (d / "task.yaml").write_text(": :", encoding="utf-8")
+    with pytest.raises(ValueError, match="task.yaml 非法"):
+        register_task(d, cfg)

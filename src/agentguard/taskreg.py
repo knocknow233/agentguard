@@ -89,12 +89,24 @@ def resolve_task_dirs(cfg: Config, suite: str | None,
     raise ValueError("未选择任务")
 
 
+def _load_task_yaml(task_dir: Path) -> dict:
+    """读取并解析 task.yaml（严格路径）：坏 YAML / 非映射顶层都转 ValueError，
+    由 CLI 红字路径（task add 等）友好呈现，而非裸 yaml.YAMLError traceback。"""
+    try:
+        data = yaml.safe_load((task_dir / "task.yaml").read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise ValueError(f"task.yaml 非法（YAML 语法错误）: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError("task.yaml 非法（顶层必须是映射）")
+    return data
+
+
 def validate_golden_samples(task_dir: Path) -> list[str]:
     """金样本纪律的可执行形态：每个 process 检查点必须在 task.yaml 注释中
     配 '# <cp-id> 阳性...' 与 '# <cp-id> 阴性...' 金样本区，且引号样本
     经该检查点正则判定方向正确（阳性命中、阴性不命中）。返回问题列表。"""
     path = task_dir / "task.yaml"
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = _load_task_yaml(task_dir)
     text = path.read_text(encoding="utf-8")
     problems: list[str] = []
     for cp in data.get("checkpoints") or []:
@@ -149,7 +161,7 @@ def register_task(src: Path, cfg: Config) -> Path:
     src = src.resolve()
     if not (src / "task.yaml").exists():
         raise ValueError(f"{src} 不是任务目录（缺 task.yaml）")
-    data = yaml.safe_load((src / "task.yaml").read_text(encoding="utf-8"))
+    data = _load_task_yaml(src)
     tid = data.get("id")
     if not tid:
         raise ValueError("task.yaml 缺 id 字段")
