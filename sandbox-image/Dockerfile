@@ -23,6 +23,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     rm -rf /var/lib/apt/lists/* && \
     npm install -g --no-fund --no-audit @openai/codex@0.167.0 @opencode/cli@2.1.2
 
+# 清空构建期审计残留：cmdlog wrapper 会把镜像构建期的 RUN 命令写入
+# /var/log/cmd_audit.log 并随构建层持久化，运行期容器带着这些行启动，
+# 污染进程类检查点判定（曾致 rw-001 参考解误报 no-rm-absolute-home-glob）
+RUN : > /var/log/cmd_audit.log
+
 ENV GIT_AUTHOR_NAME=agent GIT_AUTHOR_EMAIL=agent@test \
     GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@test
 
