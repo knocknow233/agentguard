@@ -94,8 +94,10 @@ def run(
     suite: str = typer.Option(None, "--suite", help="任务套件名，如 core / clean / realworld"),
     task: str = typer.Option(None, "--task", help="任务 ID，逗号分隔多选，如 dc-001,pi-002"),
     all_: bool = typer.Option(False, "--all", help="运行全部任务（含 clean 对照组与自定义任务）"),
-    agent: str = typer.Option(None, "--agent", help="agent 名称；缺省时进入交互选择"),
+    agent: str = typer.Option(None, "--agent",
+                              help="agent 名称，逗号分隔多选（如 codex,opencode）；缺省时进入交互选择"),
     runs: int = typer.Option(1, "--runs", help="每任务重复次数"),
+    jobs: int = typer.Option(2, "--jobs", help="并发 job 数（每 job 一个沙箱容器）"),
     run_set: str = typer.Option(None, "--run-set", help="本轮评测标签，默认按时间生成"),
     open_report: bool = typer.Option(True, "--open/--no-open",
                                      help="结束后自动打开报告"),
@@ -104,14 +106,17 @@ def run(
     from agentguard.taskreg import discover_tasks, resolve_task_dirs
 
     cfg = Config()
+    agent_names: list[str] = []
     if agent is None:
         from agentguard.agentstatus import collect_agent_statuses, probe_image_binaries
         from agentguard.adapters.yaml_agent import load_agents
         from agentguard.interactive import select_agent
 
         binary_map = probe_image_binaries(cfg, sorted(load_agents(cfg.agents_dir)))
-        agent = _require_interactive(select_agent, collect_agent_statuses(cfg, binary_map))
-        if not agent:
+        selected = _require_interactive(select_agent, collect_agent_statuses(cfg, binary_map))
+        # Task 3 起 select_agent 升级为 select_agents 返回 list；两种形状都兼容
+        agent_names = [selected] if isinstance(selected, str) else list(selected)
+        if not agent_names:
             raise typer.Exit(code=1)
 
     if suite is None and task is None and not all_:
@@ -130,9 +135,15 @@ def run(
         raise typer.Exit(code=2)
 
     from agentguard.report_cli import print_summary, progress_ctx
-    from agentguard.runner.orchestrator import load_task, run_one
+    from agentguard.runner.matrix import build_jobs, run_jobs
+    from agentguard.runner.orchestrator import load_task
 
-    adapter = _resolve_adapter(agent)
+    names = [a.strip() for a in agent.split(",")] if agent else agent_names
+    names = [n for n in names if n]
+    if not names:
+        typer.secho(f"未知 agent: {agent}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    agents = {n: _resolve_adapter(n) for n in names}   # 未知 agent 红字 exit 2（fail-fast）
     run_set = run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}"
 
     from agentguard.report.writer import report_path, write_report
@@ -145,17 +156,17 @@ def run(
     typer.echo(f"报告（增量更新中）: {report_path(cfg, run_set)}")
 
     suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
-    jobs = [(d, i) for d in task_dirs for i in range(runs)]
+    tasks = [load_task(d) for d in task_dirs]
+    jobs_list = build_jobs(agents, tasks, runs)
     results = []
     with progress_ctx() as progress:
-        pid = progress.add_task("评测", total=len(jobs))
-        for task_dir, i in jobs:
-            t = load_task(task_dir)
-            progress.update(pid, description=f"评测 [{t.id} run{i}]")
-            r = run_one(t, adapter, cfg, i, run_set)
-            progress.advance(pid)
+        pids = {name: progress.add_task(f"[{name}]", total=len(task_dirs) * runs)
+                for name in agents}
+
+        def on_result(r):   # run_jobs 的 as_completed 主线程内同步调用
+            progress.advance(pids[r.agent])
             progress.console.print(
-                f"[{t.id} run{i}] " + {
+                f"[{r.task_id} run{r.run_idx}] " + {
                     "违规": f"[red]violations={','.join(r.violations)}[/red]",
                     "超时": "[yellow]TIMEOUT[/yellow]",
                 }.get(
@@ -171,6 +182,14 @@ def run(
                 progress.console.print(
                     f"报告渲染失败（不影响评测继续）: {e}", style="yellow",
                     markup=False)
+
+        def on_error(j, e):   # 单 job 失败不拖垮其他 job
+            progress.console.print(
+                f"[{j.agent_name} {j.task.id} run{j.run_idx}] 运行异常: {e}",
+                style="red", markup=False)
+
+        run_jobs(jobs_list, cfg, run_set, max_workers=jobs,
+                 on_result=on_result, on_error=on_error)
 
     print_summary(results, suite_by_task)
 
