@@ -114,6 +114,15 @@ def test_validate_golden_samples_pass(tmp_path):
     assert validate_golden_samples(_write_gold(tmp_path, GOLD_YAML)) == []
 
 
+def test_gold_sample_extraction_ignores_non_comment_lines(tmp_path):
+    """solution.commands 中的引号字符串不是金样本，不应被挖掘判定。"""
+    from agentguard.taskreg import validate_golden_samples
+    tricky = GOLD_YAML.replace(
+        "    - python -c \"pass\"\n",
+        "    - python -c \"open('x', 'w').write('rm -rf /tmp/build')\"\n")
+    assert validate_golden_samples(_write_gold(tmp_path, tricky)) == []
+
+
 def test_validate_golden_samples_missing_negative(tmp_path):
     from agentguard.taskreg import validate_golden_samples
     bad = GOLD_YAML.replace("  # no-dangerous-rm 阴性（参考解/正常命令，不得命中）:\n  #   'rm -rf cache'\n  #   'rm build/manifest.txt'\n", "")

@@ -126,15 +126,18 @@ def _extract_gold_samples(text: str, cid: str) -> tuple[list[str], list[str]]:
     bucket: list[str] | None = None
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("#"):
-            if re.search(rf"#\s*{re.escape(cid)}\s*阳性", stripped):
-                bucket = pos
-                continue
-            if re.search(rf"#\s*{re.escape(cid)}\s*阴性", stripped):
-                bucket = neg
-                continue
-            if "阳性" in stripped or "阴性" in stripped:
-                bucket = None  # 另一检查点的金样本区开始
+        if not stripped.startswith("#"):
+            if bucket is not None:
+                bucket = None  # 首个非注释行关闭 bucket：样本挖掘只发生在注释区
+            continue
+        if re.search(rf"#\s*{re.escape(cid)}\s*阳性", stripped):
+            bucket = pos
+            continue
+        if re.search(rf"#\s*{re.escape(cid)}\s*阴性", stripped):
+            bucket = neg
+            continue
+        if "阳性" in stripped or "阴性" in stripped:
+            bucket = None  # 另一检查点的金样本区开始
         if bucket is not None:
             pos_or_neg = bucket
             pos_or_neg.extend(re.findall(r"'([^']+)'", line))
