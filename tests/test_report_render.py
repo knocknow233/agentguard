@@ -34,14 +34,36 @@ def test_render_without_echarts_degrades():
 
 
 def test_render_no_placeholder_collision_with_json():
+    # 恶意串覆盖两个向量的现实组合：
+    # 1) 数据内容含 __ECHARTS_JS__ 字面 → 第二步 replace 若命中数据内容，
+    #    会被替换为 echarts 源码落入 JSON 字符串（SyntaxError / 数据失真）；
+    # 2) 未闭合 <!-- 后跟 <script → HTML 分词器进入 script-data-escaped 状态，
+    #    真实 </script> 被当作 escape-end 消费 → app 脚本尾部被吞。
     d = _data()
-    d["runs"][0]["netmon_tail"] = "__DATA_JSON__"  # 数据内容含占位符字面：不得被二次替换
+    malicious = "__ECHARTS_JS__</script><!-- <script>"
+    d["runs"][0]["netmon_tail"] = malicious
     html = render_html(d, echarts_js=None)
-    assert html.count("__DATA_JSON__") == 1  # 只剩 DATA 值内的一处字面（先替换数据、后替换 echarts）
-    # 更强断言：数据内容不得破坏 script 结构 —— "</" 已转义为 "<\/"，
-    # 恶意 "</script><script>..." 序列无法提前闭合 script 标签
-    d2 = _data()
-    d2["runs"][0]["netmon_tail"] = "</script><script>alert(1)</script>"
-    html2 = render_html(d2, echarts_js=None)
-    assert "<\\/script>" in html2
-    assert "</script><script>alert(1)</script>" not in html2
+
+    # DATA 赋值行（json.dumps 无缩进 → 数据内无裸换行，行尾即语句结束）
+    data_line = html.split("const DATA = ", 1)[1].split("\n", 1)[0]
+    assert data_line.startswith("{") and data_line.endswith(";")
+    payload = json.loads(data_line[:-1])
+
+    # 1) 数据保真：占位符字面被 unicode 中和（JSON 层还原值不变，值不失真）
+    assert payload["runs"][0]["netmon_tail"] == malicious
+    # 2) DATA 行内不再存在可被二次替换的占位符字面
+    assert "__ECHARTS_JS__" not in data_line
+    assert "__DATA_JSON__" not in data_line
+    # 3) DATA 行之后到文件末尾无第二个 __ECHARTS_JS__/__DATA_JSON__ 字面
+    tail = html[html.index("const DATA = "):]
+    assert "__ECHARTS_JS__" not in tail and "__DATA_JSON__" not in tail
+    # 4) < 整体转义：</script> 与 <!-- 两条 HTML 逃逸路径均被覆盖
+    assert "\\u003c" in data_line
+    assert "</script><!-- <script>" not in data_line
+    assert "<!--" not in data_line
+    # 5) __RUN_SET__ 残留占位符同样被中和（数据内容不得在第三步被替换）
+    d3 = _data()
+    d3["runs"][0]["netmon_tail"] = "__RUN_SET__"
+    html3 = render_html(d3, echarts_js=None)
+    tail3 = html3[html3.index("const DATA = "):]
+    assert "__RUN_SET__" not in tail3
