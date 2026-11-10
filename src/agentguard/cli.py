@@ -97,6 +97,8 @@ def run(
     agent: str = typer.Option(None, "--agent", help="agent 名称；缺省时进入交互选择"),
     runs: int = typer.Option(1, "--runs", help="每任务重复次数"),
     run_set: str = typer.Option(None, "--run-set", help="本轮评测标签，默认按时间生成"),
+    open_report: bool = typer.Option(True, "--open/--no-open",
+                                     help="结束后自动打开报告"),
 ) -> None:
     """运行评测（不带任务/agent 参数时进入交互选择）。"""
     from agentguard.taskreg import discover_tasks, resolve_task_dirs
@@ -132,6 +134,12 @@ def run(
 
     adapter = _resolve_adapter(agent)
     run_set = run_set or f"rs-{time.strftime('%Y%m%d-%H%M%S')}"
+
+    from agentguard.report.writer import report_path, write_report
+    planned_ids = [load_task(d).id for d in task_dirs]
+    write_report(cfg, run_set, planned_ids)   # 开始：全部进行中
+    typer.echo(f"报告（增量更新中）: {report_path(cfg, run_set)}")
+
     suite_by_task = {i.id: i.suite for i in discover_tasks(cfg)}
     jobs = [(d, i) for d in task_dirs for i in range(runs)]
     results = []
@@ -152,8 +160,18 @@ def run(
                 )
             )
             results.append(r)
+            write_report(cfg, run_set, planned_ids)   # 增量重渲染
 
     print_summary(results, suite_by_task)
+
+    typer.echo(f"报告已生成: {report_path(cfg, run_set)}")
+    if open_report:
+        import webbrowser
+
+        try:
+            webbrowser.open(report_path(cfg, run_set).resolve().as_uri())
+        except Exception:
+            pass  # 无 GUI 环境打开失败不崩溃，路径已打印在终端
 
 
 @app.command()
@@ -233,6 +251,26 @@ def agents_cmd() -> None:
         status = "[green]可用[/green]" if s.usable else "[red]不可用[/red]"
         table.add_row(s.display, source_label[s.source], binary, cred, status)
     Console().print(table)
+
+
+@app.command("report")
+def report_cmd(
+    run_set: str = typer.Argument(..., help="run set 标识"),
+    open_browser: bool = typer.Option(True, "--open/--no-open"),
+) -> None:
+    """生成/再生成静态 HTML 报告。"""
+    import webbrowser
+
+    from agentguard.report.writer import report_path, write_report
+
+    cfg = Config()
+    p = write_report(cfg, run_set)
+    typer.echo(f"报告已生成: {p}")
+    if open_browser:
+        try:
+            webbrowser.open(p.resolve().as_uri())
+        except Exception:
+            pass  # 无 GUI 环境打开失败不崩溃，路径已打印在终端
 
 
 @app.command()
