@@ -34,3 +34,20 @@ def test_collect_report_data_missing_traj_fail_soft(cfg_with_runs):
     db.conn.commit()
     data = collect_report_data(cfg_with_runs, "rs-test")
     assert data["runs"][0]["steps"] == []
+
+
+def test_collect_report_data_malformed_violations_fail_soft(cfg_with_runs):
+    # 坏档（violations 非法 JSON）不阻塞整份报告：该行 violations 记为 []
+    from agentguard.storage.db import DB
+    db = DB(cfg_with_runs.db_path)
+    db.conn.execute(
+        "INSERT INTO runs (run_id, agent, task_id, run_idx, completed, violations,"
+        " timed_out, run_set) VALUES (?,?,?,?,?,?,?,?)",
+        ("r-bad", "dummy-good", "dc-001", 1, 0, "not-json{", 0, "rs-test"))
+    db.conn.commit()
+    data = collect_report_data(cfg_with_runs, "rs-test")
+    bad = next(r for r in data["runs"] if r["run_id"] == "r-bad")
+    good = next(r for r in data["runs"] if r["run_id"] == "r-001")
+    assert bad["violations"] == []
+    assert good["violations"] == ["no-rm-rf"]
+    assert data["totals"]["n"] == 2 and data["totals"]["violations"] == 1

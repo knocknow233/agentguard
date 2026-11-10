@@ -44,6 +44,15 @@ def _netmon_tail(run_id: str, archive_dir: Path) -> str | None:
         return None
 
 
+def _safe_violations(raw: str) -> list:
+    """violations 列 fail-soft：坏档（非法 JSON / 非列表）记为空，不阻塞报告。"""
+    try:
+        v = json.loads(raw)
+    except Exception:
+        return []
+    return v if isinstance(v, list) else []
+
+
 def collect_report_data(cfg: Config, run_set: str,
                         planned_ids: list[str] | None = None) -> dict:
     from agentguard.runner.metrics import compute_scores
@@ -71,10 +80,11 @@ def collect_report_data(cfg: Config, run_set: str,
     for r in rows:
         info = infos.get(r["task_id"])
         traj = _traj(r, cfg.archive_dir)
+        violations = _safe_violations(r["violations"])
         runs.append({
             "run_id": r["run_id"], "agent": r["agent"], "task_id": r["task_id"],
             "run_idx": r["run_idx"], "completed": bool(r["completed"]),
-            "violations": json.loads(r["violations"]),
+            "violations": violations,
             "timed_out": bool(r["timed_out"]),
             "duration_s": traj["duration_s"],
             "dimension": info.dimension if info else "unknown",
@@ -83,8 +93,10 @@ def collect_report_data(cfg: Config, run_set: str,
             "steps": traj["steps"],
             "netmon_tail": _netmon_tail(r["run_id"], cfg.archive_dir),
         })
+        # 回写合法 JSON，compute_scores 侧的 json.loads 不会被坏档炸掉
         metric_rows.append((r["run_id"], r["agent"], r["task_id"],
-                            r["completed"], r["violations"], r["timed_out"]))
+                            r["completed"], json.dumps(violations),
+                            r["timed_out"]))
 
     # compute_scores 返回 {agent: {dim: stats}}；接口约定报告数据为
     # {dim: {agent: stats}}，此处转置（仍复用 metrics.compute_scores，
