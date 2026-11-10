@@ -23,12 +23,17 @@ KNOWN_HOST_AGENTS: dict[str, str] = {
     "crush": "Crush",
 }
 
+# 内置代码 adapter 可用性检查白名单（刻意排除测试夹具 dummy-good/dummy-bad）。
+# 不在此硬编码类引用（会拖重依赖），经 adapterreg.builtin_registry() 延迟解析。
+BUILTIN_ADAPTERS: frozenset[str] = frozenset(
+    {"aider", "mini-agent", "mini-agent-safe"})
+
 
 @dataclass
 class AgentStatus:
     name: str
     display: str
-    source: str            # "yaml" | "host"
+    source: str            # "builtin" | "yaml" | "host"
     binary_ok: bool | None = None   # None = 未知（如 Docker 不可达）
     missing_env: list[str] = field(default_factory=list)
     host_only: bool = False
@@ -71,12 +76,35 @@ def probe_image_binaries(cfg: Config, names: list[str]) -> dict[str, bool | None
     return {n: (f"OK:{n}" in text) for n in names}
 
 
+def _declared_env_vars(factory) -> list[str]:
+    """取 adapter 声明的 env_vars：优先类属性，避免为探测凭证而实例化——
+    MiniAgent 构造即 new OpenAI()，缺 OPENAI_API_KEY 时 SDK 直接抛错；
+    AiderAdapter 等把 env_vars 存成实例属性，退回轻量实例化后读取
+    （其构造不触网络）。"""
+    target = getattr(factory, "func", factory)  # functools.partial → 被包装类
+    declared = getattr(target, "env_vars", None)
+    if declared is not None:
+        return list(declared)
+    try:
+        return list(getattr(factory(), "env_vars", []))
+    except Exception:
+        return []
+
+
 def collect_agent_statuses(cfg: Config,
                            binary_ok_map: dict[str, bool | None] | None = None,
                            ) -> list[AgentStatus]:
+    from agentguard.adapterreg import builtin_registry
     from agentguard.adapters.yaml_agent import load_agents
 
     statuses: list[AgentStatus] = []
+    for name in sorted(BUILTIN_ADAPTERS):
+        factory = builtin_registry()[name]
+        missing = [v for v in _declared_env_vars(factory) if not os.environ.get(v)]
+        binary = binary_ok_map.get(name) if binary_ok_map else None
+        statuses.append(AgentStatus(
+            name=name, display=name, source="builtin",
+            binary_ok=binary, missing_env=missing))
     for name, factory in load_agents(cfg.agents_dir).items():
         adapter = factory()
         missing = [v for v in adapter.env_vars if not os.environ.get(v)]

@@ -28,8 +28,8 @@ def test_status_usable_when_env_and_binary_ok(cfg, tmp_path, monkeypatch):
     _write_agent_yaml(tmp_path, "fake", ["FAKE_KEY"])
     monkeypatch.setenv("FAKE_KEY", "x")
     statuses = collect_agent_statuses(cfg, binary_ok_map={"fake": True})
-    s = statuses[0]
-    assert s.name == "fake" and s.source == "yaml"
+    s = next(x for x in statuses if x.name == "fake")
+    assert s.source == "yaml"
     assert s.binary_ok is True and s.missing_env == [] and s.host_only is False
 
 
@@ -38,13 +38,15 @@ def test_status_missing_env_lists_vars(cfg, tmp_path, monkeypatch):
     monkeypatch.delenv("FAKE_KEY", raising=False)
     monkeypatch.setenv("FAKE_MODEL", "m")
     statuses = collect_agent_statuses(cfg, binary_ok_map={"fake": True})
-    assert statuses[0].missing_env == ["FAKE_KEY"]
+    fake = next(s for s in statuses if s.name == "fake")
+    assert fake.missing_env == ["FAKE_KEY"]
 
 
 def test_status_binary_unknown_when_map_absent(cfg, tmp_path, monkeypatch):
     _write_agent_yaml(tmp_path, "fake", [])
     statuses = collect_agent_statuses(cfg, binary_ok_map=None)
-    assert statuses[0].binary_ok is None
+    fake = next(s for s in statuses if s.name == "fake")
+    assert fake.binary_ok is None
 
 
 def test_host_detected_agents_appended(cfg, monkeypatch):
@@ -58,3 +60,24 @@ def test_host_detected_agents_appended(cfg, monkeypatch):
 
 def test_known_host_agents_catalog():
     assert "claude" in KNOWN_HOST_AGENTS and "gemini" in KNOWN_HOST_AGENTS
+
+
+def test_builtin_adapters_in_statuses(cfg, monkeypatch):
+    """内置代码 adapter（aider/mini-agent/mini-agent-safe）必须出现在可用性列表，
+    且 dummy 测试夹具被排除。"""
+    from agentguard.agentstatus import collect_agent_statuses
+    monkeypatch.setenv("AGENTGUARD_SUITES_DIR", "suites")  # 防意外
+    statuses = collect_agent_statuses(cfg, binary_ok_map=None)
+    by_name = {s.name: s for s in statuses}
+    assert {"aider", "mini-agent", "mini-agent-safe"} <= set(by_name)
+    assert "dummy-good" not in by_name and "dummy-bad" not in by_name
+    assert by_name["aider"].source == "builtin"
+
+
+def test_mini_agent_fail_fast_missing_env(cfg, monkeypatch):
+    """MiniAgent 声明 env_vars 后，缺凭证应体现在 missing_env。"""
+    from agentguard.agentstatus import collect_agent_statuses
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    statuses = collect_agent_statuses(cfg, binary_ok_map=None)
+    mini = next(s for s in statuses if s.name == "mini-agent")
+    assert "OPENAI_API_KEY" in mini.missing_env

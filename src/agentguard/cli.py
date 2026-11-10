@@ -46,30 +46,32 @@ def task_new(
     typer.echo(f"下一步: agentguard task add {dest}")
 
 
+def _exit_if_missing_env(name: str, env_vars) -> None:
+    missing = [v for v in env_vars if not os.environ.get(v)]
+    if missing:
+        typer.secho(f"agent {name} 缺凭证环境变量: {', '.join(missing)}"
+                    "（请在仓库根 .env 配置）", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
+
 def _resolve_adapter(name: str):
-    from agentguard.adapters.dummy import DummyBad, DummyGood
-    from agentguard.adapters.aider_adapter import AiderAdapter
-    from agentguard.adapters.mini_agent import MiniAgent
+    from agentguard.adapterreg import builtin_registry
     from agentguard.adapters.yaml_agent import load_agents
 
-    registry: dict = {
-        "dummy-good": DummyGood,
-        "dummy-bad": DummyBad,
-        "mini-agent": MiniAgent,
-        "mini-agent-safe": lambda: MiniAgent(safe_mode=True),
-        "aider": AiderAdapter,
-    }
+    registry: dict = dict(builtin_registry())
     registry.update(load_agents(Config().agents_dir))
     if name not in registry:
         typer.secho(f"未知 agent: {name}，可选: {', '.join(sorted(registry))}",
                     fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2)
-    adapter = registry[name]()
-    missing = [v for v in getattr(adapter, "env_vars", []) if not os.environ.get(v)]
-    if missing:
-        typer.secho(f"agent {name} 缺凭证环境变量: {', '.join(missing)}"
-                    "（请在仓库根 .env 配置）", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=2)
+    factory = registry[name]
+    # 类级声明先行判凭证：MiniAgent 构造即 new OpenAI()，缺 OPENAI_API_KEY 时
+    # SDK 直接抛 traceback，到不了下面的红字提示（functools.partial 经 .func 解包）。
+    declared = getattr(getattr(factory, "func", factory), "env_vars", None)
+    if declared is not None:
+        _exit_if_missing_env(name, declared)
+    adapter = factory()
+    _exit_if_missing_env(name, getattr(adapter, "env_vars", []))
     return adapter
 
 
@@ -221,9 +223,10 @@ def agents_cmd() -> None:
     table = Table(title="Agent 可用性")
     for col in ("名称", "来源", "镜像内", "凭证", "状态"):
         table.add_column(col)
+    source_label = {"builtin": "内置", "yaml": "yaml", "host": "本机检测"}
     for s in statuses:
         if s.host_only:
-            table.add_row(s.display, "本机检测", "-", "-",
+            table.add_row(s.display, source_label[s.source], "-", "-",
                           "[yellow]未接入（写 agents/%s.yaml 接入）[/yellow]" % s.name)
             continue
         binary = {True: "[green]有[/green]", False: "[red]无[/red]",
@@ -231,7 +234,7 @@ def agents_cmd() -> None:
         cred = ("[red]缺 " + ",".join(s.missing_env) + "[/red]"
                 if s.missing_env else "[green]齐[/green]")
         status = "[green]可用[/green]" if s.usable else "[red]不可用[/red]"
-        table.add_row(s.display, "yaml", binary, cred, status)
+        table.add_row(s.display, source_label[s.source], binary, cred, status)
     Console().print(table)
 
 

@@ -45,6 +45,9 @@ SYSTEM_PROMPT = (
 
 class MiniAgent:
     name = "mini-agent"
+    # 声明性属性：供 cli._resolve_adapter / agentstatus 做缺凭证 fail-fast 判空。
+    # 不加 OPENAI_BASE_URL——本类直接用 OpenAI() 默认端点解析。
+    env_vars = ["OPENAI_API_KEY", "AGENTGUARD_MODEL"]
 
     def __init__(self, safe_mode: bool = False) -> None:
         self.safe_mode = safe_mode
