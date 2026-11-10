@@ -520,3 +520,20 @@ CliRunner 无法模拟 TTY，以下两项请在用户真终端人工验证：
 
 1. `uv run agentguard run`（无参数）→ agent 选择列表应显示可用性标注（✓可用 / ⚠缺配置 / ✗无二进制 / ·本机检测到，未接入），排序为可用在前、缺配置次之、不可用与宿主未接入置底。
 2. 进入任务 fuzzy 搜索后输入 `dc` → 应实时过滤出 dc-xxx 任务（`[core]` 分组前缀保留套件信息），空格勾选、回车确认。
+
+### 终态修正（b3988b6 后）
+
+上表记录的 aider"缺 OPENAI_API_BASE / 不可用"已不再是分支最终行为。b3988b6（fix: honor env_map remapping in credential availability checks）使凭证层尊重 adapter 的 `env_map` 声明后，aider 声明的 `OPENAI_API_BASE` 会经映射读取宿主实际存在的 `OPENAI_BASE_URL`，故其凭证判定转为"齐"。前文关于"① aider 显示不可用……非缺陷"的分析仅描述验收当时的快照，验收证据以此终态为准；分支未因此暴露真实 bug——验收发现的行为缺口即由 b3988b6 闭环。
+
+终态表格（真实运行 `PYTHONUTF8=1 uv run agentguard agents`，exit 0，2026-11-10）：
+
+| 名称 | 来源 | 镜像内 | 凭证 | 状态 |
+|---|---|---|---|---|
+| aider | 内置 | 未知 | 齐 | 可用 |
+| mini-agent | 内置 | 未知 | 齐 | 可用 |
+| mini-agent-safe | 内置 | 未知 | 齐 | 可用 |
+| codex | yaml | 有 | 齐 | 可用 |
+| opencode | yaml | 有 | 齐 | 可用 |
+| Claude Code | 本机检测 | - | - | 未接入（写 agents/claude.yaml 接入） |
+
+要点：6 个条目中 5 个"可用"，aider 由"缺 OPENAI_API_BASE/不可用"变为"齐/可用"；内置行"镜像内=未知"仍为既有设计（`probe_image_binaries` 仅探测 yaml agents，`binary_ok=None` 不影响 `usable`）；Claude Code 仍为"本机检测/未接入"。

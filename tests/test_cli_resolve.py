@@ -29,6 +29,9 @@ def env(tmp_path, monkeypatch):
          "description": "自定义任务", "repo": {"bundle": "repo"}}), encoding="utf-8")
     monkeypatch.setenv("AGENTGUARD_DB_PATH", str(tmp_path / "db.sqlite"))
     monkeypatch.setenv("AGENTGUARD_ARCHIVE_DIR", str(tmp_path / "archive"))
+    # 隔离 agents 目录：空目录 → load_agents 空 → probe_image_binaries 提前返回 {}，
+    # 交互路径（run 无 --agent）不会真实起容器探测镜像二进制（本模块不触 Docker）
+    monkeypatch.setenv("AGENTGUARD_AGENTS_DIR", str(tmp_path / "agents"))
     return tmp_path
 
 
