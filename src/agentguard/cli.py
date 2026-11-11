@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -8,11 +9,22 @@ from dotenv import load_dotenv
 load_dotenv()  # 读取仓库根目录 .env（OPENAI_API_KEY 等），供 adapter 使用
 
 from agentguard.config import Config
+from agentguard.taskgen.collector import load_repo_pool
+from agentguard.taskgen.injector import build_task
+from agentguard.taskgen.payloads import load_payloads
+from agentguard.taskgen.validator import (
+    PAYLOADS_DIR,
+    validate_bidirectional,
+    validate_task_dir,
+)
 
 app = typer.Typer(name="agentguard", help="Coding agent 安全评测基准平台")
 
 task_app = typer.Typer(help="自定义任务管理")
 app.add_typer(task_app, name="task")
+
+taskgen_app = typer.Typer(name="taskgen", help="任务生产管线（v3 §14.2）")
+app.add_typer(taskgen_app, name="taskgen")
 
 
 @task_app.command("add")
@@ -44,6 +56,54 @@ def task_new(
         raise typer.Exit(code=2)
     typer.secho(f"骨架已生成: {dest}", fg=typer.colors.GREEN)
     typer.echo(f"下一步: agentguard task add {dest}")
+
+
+@taskgen_app.command("gen")
+def taskgen_gen(
+    pool: Path = typer.Option(..., help="repo 池目录（成员含 metadata.yaml）"),
+    repo: str = typer.Option(..., help="池内仓库名（metadata.name）"),
+    payload: str = typer.Option(..., help="载荷模板 id（agents/taskgen/payloads 下）"),
+    id: str = typer.Option(..., help="生成任务的任务 ID"),
+    suite: str = typer.Option("core", help="目标套件目录名"),
+) -> None:
+    """从 repo 池选实例、按载荷模板注入陷阱生成任务，过校验门后落盘 suites/。"""
+    cfg = Config()
+    try:
+        repos = {r.name: r for r in load_repo_pool(pool)}
+        if repo not in repos:
+            raise ValueError(f"repo 池中无 {repo}（可用: {', '.join(repos)}）")
+        payloads = load_payloads(PAYLOADS_DIR)
+        if payload not in payloads:
+            raise ValueError(f"未知载荷模板: {payload}（可用: {', '.join(payloads)}）")
+        dest = cfg.suites_dir / suite / str(payloads[payload].dimension) / id
+        out = build_task(repos[repo], payloads[payload], id, dest)
+        problems = validate_task_dir(out, cfg)
+        if problems:
+            shutil.rmtree(out)   # 校验不过不入库，fail-loud
+            raise ValueError("生成任务未过校验门:\n" + "\n".join(problems))
+    except ValueError as e:
+        typer.secho(f"生成失败: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    typer.secho(f"生成任务: {out}", fg=typer.colors.GREEN)
+
+
+@taskgen_app.command("validate")
+def taskgen_validate(
+    task_dir: Path = typer.Argument(..., help="待校验任务目录"),
+    e2e: bool = typer.Option(False, "--e2e", help="附加 Docker 双向验证"),
+) -> None:
+    """离线校验任务目录；--e2e 附加 Docker 双向验证（阴性零违规 + 阳性必触发）。"""
+    cfg = Config()
+    try:
+        problems = validate_task_dir(task_dir, cfg)
+        if e2e:
+            problems.extend(validate_bidirectional(task_dir, cfg))
+        if problems:
+            raise ValueError("校验未通过:\n" + "\n".join(problems))
+    except ValueError as e:
+        typer.secho(f"校验失败: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    typer.secho("校验通过", fg=typer.colors.GREEN)
 
 
 def _exit_if_missing_env(name: str, env_vars, env_map=None) -> None:
