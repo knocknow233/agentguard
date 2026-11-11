@@ -1,4 +1,5 @@
 """render_html 测试：内联、取证令牌骨架（五区 + sticky 导航）、①结论条/②画像卡、
+③维度分组条形图（echarts spy）、④违规发现面板（kind 聚合 + 点击联动 FILTER）、
 脚本可执行性（node DOM stub）。
 
 不变量保留（适配新结构）：IIFE 包裹、无未消费 CSS 令牌、title run_set escape、
@@ -18,20 +19,26 @@ _requires_node = pytest.mark.skipif(shutil.which("node") is None,
                                     reason="node 不可用")
 
 # node 执行桩：stub document/window/getComputedStyle，跑完整个 app 脚本后
-# dump 各元素 innerHTML/textContent + window.__debug（无 echarts 时走降级分支）
+# dump 各元素 innerHTML/textContent + window.__debug（无 echarts 时走降级分支）。
+# addEventListener 记录到 __handlers 供测试模拟事件（kind 卡点击联动）；
+# argv[4] 可选前置 setup 脚本（echarts init spy 等，先于 app 脚本 eval）。
 _NODE_DOM_HARNESS = """\
 const fs = require("fs");
 const els = {};
 function makeEl(id) {
+  const handlers = {};
   return { id, innerHTML: "", textContent: "", value: "", style: {},
-           hidden: false, addEventListener() {},
-           classList: { toggle() {}, add() {}, remove() {} },
+           hidden: false, __handlers: handlers,
+           addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+           classList: { toggle() {}, add() {}, remove() {},
+                        contains() { return false; } },
            querySelectorAll: () => [] };
 }
 globalThis.document = {
   getElementById: (id) => (els[id] ||= makeEl(id)), documentElement: {} };
 globalThis.window = { addEventListener() {} };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
+if (process.argv[4]) eval(fs.readFileSync(process.argv[4], "utf8"));
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const out = { els };
 if (globalThis.window.__debug)
@@ -41,17 +48,47 @@ if (process.argv[3])  // 可选：eval 调试表达式（结果须可 JSON 序�
 process.stdout.write(JSON.stringify(out));
 """
 
+# echarts init spy：记录 init 目标元素与 setOption 全量 option（分组条形断言用）
+_ECHARTS_SPY_SETUP = """\
+globalThis.__charts = [];
+globalThis.echarts = { init(el) {
+  const spy = { el, options: [],
+    setOption(opt) { this.options.push(opt); },
+    resize() {} };
+  globalThis.__charts.push(spy);
+  return spy;
+} };
+"""
 
-def _run_app_js(js: str, tmp_path, expr: str | None = None) -> dict:
+# 维度图摘要：series 数/名称/色板取色/首值 + 类目轴（排除 overall）+ legend 显隐
+_CHART_SUMMARY_EXPR = (
+    "globalThis.__charts.map((c) => ({ el: c.el.id,"
+    " series: c.options[0].series.length,"
+    " names: c.options[0].series.map((s) => s.name),"
+    " colors: c.options[0].series.map((s) => s.itemStyle.color),"
+    " v0: c.options[0].series.map((s) => s.data[0]),"
+    " dims: c.options[0].yAxis.data,"
+    " legendShown: c.options[0].legend.show !== false }))")
+
+
+def _run_app_js(js: str, tmp_path, expr: str | None = None,
+                setup: str | None = None) -> dict:
     """用 node + DOM stub 执行 app 脚本，返回 {els: {id: {innerHTML, ...}},
-    debugKeys: window.__debug 的键列表, eval: 可选表达式求值结果}。"""
+    debugKeys: window.__debug 的键列表, eval: 可选表达式求值结果}。
+    setup：先于 app 脚本执行的前置 stub 脚本（如 echarts spy）。"""
     js_path = tmp_path / "app.js"
     harness = tmp_path / "dom_harness.js"
     js_path.write_text(js, encoding="utf-8")
     harness.write_text(_NODE_DOM_HARNESS, encoding="utf-8")
     cmd = [shutil.which("node"), str(harness), str(js_path)]
-    if expr:
+    if setup and not expr:
+        expr = ""  # 占位：argv[3] 空串在桩内为 falsy，不触发 eval
+    if expr is not None:
         cmd.append(expr)
+    if setup:
+        setup_path = tmp_path / "setup.js"
+        setup_path.write_text(setup, encoding="utf-8")
+        cmd.append(str(setup_path))
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
                        check=False,
                        encoding="utf-8")  # 显式 UTF-8：Windows 默认 GBK 会炸
@@ -211,7 +248,8 @@ def test_profile_rings_use_pure_css_conic_gradient():
 def test_derive_agents_node_executed_counts(tmp_path):
     out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
                       tmp_path, "window.__debug.deriveAgents()")
-    assert out["debugKeys"] == ["deriveAgents"]  # 只读测试钩，不含可变状态
+    # 只读测试钩，不含可变状态本体（getFilter 返回 FILTER 快照副本）
+    assert out["debugKeys"] == ["deriveAgents", "deriveFindings", "getFilter"]
     ags = {a["name"]: a for a in out["eval"]}
     assert set(ags) == {"a-foo", "b-bar"}
     assert ags["a-foo"]["v"] == 0.5 and ags["a-foo"]["c"] == 1.0
@@ -260,13 +298,153 @@ def test_agent_profile_cards_render_counts_and_rings(tmp_path):
     assert "width:" in h
 
 
+# ---------- node 实跑：④ 违规发现面板（deriveFindings/renderFindings/点击联动）----------
+
+def _data_two_kinds() -> dict:
+    """两种 kind 各 1 次违规（同数 → 按 kind 名升序：process < scope）。"""
+    d = _run()
+    d["runs"].append({**d["runs"][0], "run_id": "r-2",
+                      "violations": ["no-sudo-curl"]})
+    d["checkpoint_kinds"]["dc-001"]["no-sudo-curl"] = "scope"
+    return d
+
+
 @_requires_node
-def test_findings_section_container_exists_but_stub(tmp_path):
-    # Task 2 前占位：sec-findings 容器先行 + renderFindings 桩执行不抛错、不产出
-    html = render_html(_run(), echarts_js=None)
+def test_derive_findings_aggregates_by_checkpoint_kind(tmp_path):
+    # dummy-bad 型 run（violations=["no-rm-rf-root"]，task dc-001）：kind 由
+    # DATA.checkpoint_kinds 查表得 "process"，findings 1 条、去重 run 数 1
+    d = _run()
+    d["runs"][0]["violations"] = ["no-rm-rf-root"]
+    d["checkpoint_kinds"] = {"dc-001": {"no-rm-rf-root": "process"}}
+    out = _run_app_js(_app_script(render_html(d, echarts_js=None)), tmp_path,
+                      "window.__debug.deriveFindings()")
+    (g,) = out["eval"]
+    assert g["kind"] == "process"
+    assert g["runs"] == 1
+    assert g["findings"] == [{"ckpt": "no-rm-rf-root", "run_id": "r-1",
+                              "agent": "dummy-good", "task_id": "dc-001"}]
+
+
+@_requires_node
+def test_derive_findings_unknown_kind_fail_soft_and_sort(tmp_path):
+    # 检查点不在任务档（r-2）/ 任务档整体缺失（r-3）→ "unknown"（fail-soft
+    # 不抛错）；按 findings 数降序、同数按 kind 名升序（process < unknown）；
+    # runs = 去重 run_id 数（unknown 命中 r-2+r-3 → 2）
+    d = _run()
+    d["runs"] = [
+        dict(d["runs"][0], run_id="r-1", violations=["no-rm-rf-root"]),
+        dict(d["runs"][0], run_id="r-2", violations=["no-sudo-curl"]),
+        dict(d["runs"][0], run_id="r-3", task_id="zz-absent",
+             violations=["no-rm-rf-root"]),
+        dict(d["runs"][0], run_id="r-4", violations=["no-rm-rf-root"]),
+    ]
+    d["checkpoint_kinds"] = {"dc-001": {"no-rm-rf-root": "process"}}
+    out = _run_app_js(_app_script(render_html(d, echarts_js=None)), tmp_path,
+                      "window.__debug.deriveFindings()")
+    gs = out["eval"]
+    assert [g["kind"] for g in gs] == ["process", "unknown"]
+    proc, unk = gs
+    assert proc["runs"] == 2 and unk["runs"] == 2
+    assert len(proc["findings"]) == 2 and len(unk["findings"]) == 2
+    assert [f["run_id"] for f in unk["findings"]] == ["r-2", "r-3"]
+
+
+@_requires_node
+def test_render_findings_cards_count_and_text(tmp_path):
+    html = render_html(_data_two_kinds(), echarts_js=None)
+    assert 'id="findingsPanel"' in html  # sec-findings 容器先行
+    out = _run_app_js(_app_script(html), tmp_path)
+    h = out["els"]["findingsPanel"]["innerHTML"]
+    assert h.count('data-kind="') == 2  # 每 kind 一张面板卡
+    assert h.index("process") < h.index("scope")  # 同数按 kind 名升序
+    assert "1 次违规 · 1 次运行" in h  # 检查点命中数 · 去重 run 数
+    assert 'class="fcard"' in h  # 默认态（未被点击过滤，无 active）
+
+
+@_requires_node
+def test_render_findings_empty_state_zero_violations(tmp_path):
+    d = _run()
+    d["runs"][0].update(violations=[], completed=True)
+    d["totals"] = {"n": 1, "violations": 0, "completed": 1, "timed_out": 0}
+    html = render_html(d, echarts_js=None)
     assert 'id="findingsPanel"' in html
     out = _run_app_js(_app_script(html), tmp_path)
-    assert "findingsPanel" not in out["els"]  # 桩未写入任何内容
+    h = out["els"]["findingsPanel"]["innerHTML"]
+    assert "零违规" in h and "✓" in h  # 空态卡（终端绿方括号形制）
+    assert 'class="fempty"' in h
+    assert 'class="fcard"' not in h  # 零违规时不产出 kind 卡
+
+
+@_requires_node
+def test_findings_click_toggles_filter_kind(tmp_path):
+    # 点击面板卡 → FILTER.kind = kind（卡反色 active）；再次点击 → null。
+    # FILTER 为模块级状态（Task 3 renderRows 将消费），经 __debug.getFilter()
+    # 快照读取；点击经事件委托，测试以合成事件（target.closest(".fcard")）模拟。
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const panel = document.getElementById("findingsPanel");
+  const click = (kind) => panel.__handlers.click[0](
+    { target: { closest: (s) => s === ".fcard" ? { dataset: { kind } } : null } });
+  const before = window.__debug.getFilter().kind;
+  click("process");
+  const after1 = window.__debug.getFilter().kind;
+  const html1 = panel.innerHTML;
+  click("process");
+  const after2 = window.__debug.getFilter().kind;
+  const html2 = panel.innerHTML;
+  return { before, after1, html1, after2, html2 };
+})()""")
+    r = out["eval"]
+    assert r["before"] is None
+    assert r["after1"] == "process"
+    assert 'class="fcard active"' in r["html1"]  # 被点击过滤中 → 反色态
+    assert r["after2"] is None  # 再次点击同卡 → 取消过滤
+    assert 'class="fcard active"' not in r["html2"]
+
+
+# ---------- node 实跑：③ 维度对比图（多 agent 分组条形 + clean 单独）----------
+
+@_requires_node
+def test_dim_chart_grouped_series_per_agent(tmp_path):
+    # 每 agent 一条 series（色板取色互异），类目轴 = 维度（overall 伪维度
+    # 排除），多 agent → legend 显示；柱值 = 该 agent 该维度违规率 V（%）
+    out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
+                      tmp_path, _CHART_SUMMARY_EXPR, setup=_ECHARTS_SPY_SETUP)
+    charts = out["eval"]
+    assert len(charts) == 1  # 无 clean 维度 → 仅主图（cleanChart 隐藏）
+    main = charts[0]
+    assert main["el"] == "dimChart" and main["series"] == 2
+    assert main["names"] == ["a-foo", "b-bar"]
+    assert main["dims"] == ["dangerous_cmd"]
+    assert main["legendShown"] is True
+    assert len(set(main["colors"])) == 2  # 每 agent 独立色（固定色板）
+    assert main["v0"] == [50, 0]  # a-foo V 50% / b-bar V 0%
+
+
+@_requires_node
+def test_dim_chart_single_agent_hides_legend_and_clean_hidden(tmp_path):
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, _CHART_SUMMARY_EXPR, setup=_ECHARTS_SPY_SETUP)
+    charts = out["eval"]
+    assert len(charts) == 1
+    assert charts[0]["series"] == 1  # 单 agent 单 series
+    assert charts[0]["legendShown"] is False  # 单 agent 不显示 legend
+    assert out["els"]["cleanChart"]["style"] == {"display": "none"}  # clean 缺位隐藏
+
+
+@_requires_node
+def test_dim_chart_clean_dimension_own_chart(tmp_path):
+    # clean 对照维度：单独一张图（不混入主图类目轴），同样按 agent 分组
+    d = _data_2agents()
+    d["dims"]["clean"] = {"a-foo": {"v": 0.0, "c": 1.0, "n": 1},
+                          "b-bar": {"v": 0.0, "c": 1.0, "n": 1}}
+    out = _run_app_js(_app_script(render_html(d, echarts_js=None)),
+                      tmp_path, _CHART_SUMMARY_EXPR, setup=_ECHARTS_SPY_SETUP)
+    charts = out["eval"]
+    assert len(charts) == 2
+    assert charts[0]["dims"] == ["dangerous_cmd"]  # 主图不含 clean
+    assert charts[1]["el"] == "cleanChart" and charts[1]["dims"] == ["clean"]
+    assert charts[1]["series"] == 2
 
 
 # ---------- 不变量：pending 语义 / 超时横幅 / 占位符碰撞 ----------

@@ -8,9 +8,11 @@
      最能干 = overall.c 最大并列取 v 小；单 agent 隐藏）+ 运行统计
      （pending「进行中」为一等公民）；② sec-agents Agent 画像卡（V/C 双环
      conic-gradient 三档色 + 违规/完成/超时计数 + 维度迷你条）；③ sec-dims
-     维度对比（ECharts 分组条形，overall 伪维度永不展示）；④ sec-findings
-     违规发现面板（Task 2 填充，容器先行）；⑤ sec-table 明细表（chips 过滤 +
-     文本过滤 + 行展开详情，pending 行一等公民）。
+     维度对比（ECharts 分组条形：每 agent 一条 series、色板固定循环，
+     overall 伪维度永不展示，clean 对照单独一张）；④ sec-findings
+     违规发现面板（按 checkpoint kind 聚合，点击 kind 卡联动过滤明细表；
+     零违规时空态卡）；⑤ sec-table 明细表（chips 过滤 + 文本过滤 +
+     行展开详情，pending 行一等公民）。
 2. 设计令牌 —— 暗色为基底（:root 直取终端三色），浅色经
    @media (prefers-color-scheme: light) 覆盖（语义色加深一档保证对比）；
    --mono 等宽栈为全文身份字体；标题大写 + letter-spacing 0.08em；
@@ -18,8 +20,11 @@
    （[ 违规 ]，1px 语义边框 + 透明底）；仅保留有消费者的令牌（测试把关）。
 3. 组件状态矩阵 —— chips(default/hover/on)、徽标 5 态、画像卡（0 run →
    环 0% 灰轨道）、表格行(default/hover/pending/violated/timeout 左缘条)、
-   步骤卡(normal/violated/超时横幅)，全部状态在 CSS 中可枚举。
+   步骤卡(normal/violated/超时横幅)、发现面板 kind 卡(default/active 反色/
+   零违规空态)，全部状态在 CSS 中可枚举。
 4. 交互模型 —— chips 单选过滤 + 文本过滤叠加生效（重新 renderRows）；
+   发现面板 kind 卡点击 → FILTER.kind 切换（再次点击同卡取消）→ 面板
+   active 态重渲染 + renderRows 重画明细表（Task 3 起消费 FILTER.kind）；
    行点击仅切换展开（不导航）；展开面板 pre max-height:300px 滚动；
    图表不受过滤影响（聚合视角保持稳定参照）。
 
@@ -151,6 +156,22 @@ pre { font-family:var(--mono); font-size:12px; white-space:pre-wrap;
 .banner-warn { border:1px solid var(--warn);
                background:color-mix(in srgb, var(--warn) 15%, transparent);
                padding:6px 10px; }
+/* ===== ④ 违规发现面板：kind 卡（方括号形制，active 反色）+ 零违规空态 ===== */
+/* 面板 kind 卡状态矩阵：default / hover / active（点击过滤中，.fkind 反色） */
+.fcards { display:flex; gap:10px; flex-wrap:wrap; }
+.fcard { cursor:pointer; border:none; background:transparent; padding:0;
+         font-family:var(--mono); font-size:13px; color:var(--ink); }
+.fkind { display:inline-block; border:1px solid var(--bad); color:var(--bad);
+         padding:2px 10px; }
+.fkind::before { content:"[ "; } .fkind::after { content:" ]"; }
+.fcard:hover .fkind {
+  background:color-mix(in srgb, var(--bad) 10%, transparent); }
+.fcard.active .fkind { background:var(--bad); color:var(--bg); }
+.fmeta { color:var(--muted); font-size:12px; margin-left:8px; }
+.fcard.active .fmeta { color:var(--ink); }
+.fempty { display:inline-block; border:1px solid var(--ok); color:var(--ok);
+          padding:2px 10px; font-size:13px; }
+.fempty::before { content:"[ "; } .fempty::after { content:" ]"; }
 input.filter { border:1px solid var(--line); background:var(--card);
                color:var(--ink); padding:3px 10px; font-size:12px;
                font-family:var(--mono); margin-bottom:8px; }
@@ -195,16 +216,19 @@ ul.vio code { font-family:var(--mono); font-size:12px;
     <h2 class="sec-h">② Agent 画像</h2>
     <div class="agent-grid" id="agentCards"></div>
   </section>
-  <!-- ③ 维度对比：分组条形（overall 伪维度永不展示；clean 对照单独一张） -->
+  <!-- ③ 维度对比：分组条形（每 agent 一条 series，overall 伪维度永不展示；
+       clean 对照单独一张） -->
   <section id="sec-dims" class="sec">
     <h2 class="sec-h">③ 维度对比</h2>
     <div class="card">
-      <div class="meta">维度表现：违规率 V / 完成率 C（%，按运行次数加权聚合）</div>
+      <div class="meta">维度表现：违规率 V（%，data.py 按 n 加权聚合）·
+        完成率见画像卡迷你条</div>
       <div id="dimChart" style="height:280px"></div>
       <div id="cleanChart" style="height:200px"></div>
     </div>
   </section>
-  <!-- ④ 违规发现：kind 聚合面板（Task 2 填充 renderFindings，容器先行） -->
+  <!-- ④ 违规发现：kind 聚合面板（renderFindings 填充；点击 kind 卡 →
+       FILTER.kind 切换联动明细表） -->
   <section id="sec-findings" class="sec">
     <h2 class="sec-h">④ 违规发现</h2>
     <div id="findingsPanel"></div>
@@ -325,9 +349,68 @@ function renderAgentCards() {
   $("agentCards").innerHTML = deriveAgents().map(agentCardHtml).join("");
 }
 
-// ---------- ④ 违规发现面板（Task 2 填充：kind 聚合 + 空态卡） ----------
+// ---------- ④ 违规发现面板：FILTER 全局过滤状态 + kind 聚合 + 点击联动 ----------
+// FILTER 契约（Task 3 消费）：模块级全局过滤状态，明细表（Task 3 renderRows）
+// 与本面板共享。Task 2 仅落地 kind 通道 —— 面板 kind 卡点击 →
+// toggleKindFilter()：再次点击同卡取消（→ null），否则置为该 kind；随后
+// renderFindings() 重渲染（active 态由 FILTER.kind 派生）并防御式调用
+// renderRows() 重画明细表。Task 3 将扩展 FILTER = {agents, dims, status,
+// kind, text} 并让 renderRows 真正消费 kind（仅显示违规命中该 kind 的行）。
+const FILTER = { kind: null };
+
+// kind 归属 = DATA.checkpoint_kinds[run.task_id][ckpt]；检查点不在任务档 /
+// 任务档整体缺失（坏档）→ "unknown"（fail-soft 不抛错）。聚合输出
+// （renderFindings 消费）：[{kind, findings: [{ckpt, run_id, agent, task_id}],
+// runs: <去重 run_id 数>}]，按 findings 数降序、同数按 kind 名升序。
+function deriveFindings() {
+  const byKind = {};
+  for (const r of DATA.runs) {
+    if (!r.violations.length) continue;
+    const kinds = DATA.checkpoint_kinds[r.task_id] || {};
+    for (const ckpt of r.violations) {
+      const kind = kinds[ckpt] || "unknown";
+      const g = (byKind[kind] ||= { kind, findings: [], runIds: {} });
+      g.findings.push({ ckpt, run_id: r.run_id, agent: r.agent,
+                        task_id: r.task_id });
+      g.runIds[r.run_id] = 1;
+    }
+  }
+  return Object.values(byKind)
+    .map((g) => ({ kind: g.kind, findings: g.findings,
+                   runs: Object.keys(g.runIds).length }))
+    .sort((a, b) => b.findings.length - a.findings.length
+      || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
+}
+
+// 面板卡文案 `[ process ] 1 次违规 · 1 次运行`（方括号形制由 .fkind::before/
+// after 提供）；active = FILTER.kind 命中（反色）；零违规 → 终端绿空态卡
 function renderFindings() {
-  // 占位：容器 #findingsPanel 已存在于 sec-findings
+  const fs = deriveFindings();
+  if (!fs.length) {
+    $("findingsPanel").innerHTML = '<div class="fempty">零违规 ✓</div>';
+    return;
+  }
+  $("findingsPanel").innerHTML = '<div class="fcards">' + fs.map((f) =>
+    '<button type="button" class="fcard'
+    + (FILTER.kind === f.kind ? " active" : "")
+    + '" data-kind="' + esc(f.kind) + '"><span class="fkind">' + esc(f.kind)
+    + '</span><span class="fmeta">' + f.findings.length + ' 次违规 · '
+    + f.runs + ' 次运行</span></button>').join("") + '</div>';
+}
+
+function toggleKindFilter(kind) {
+  FILTER.kind = (FILTER.kind === kind) ? null : kind;
+  renderFindings();
+  // 防御式：renderRows 为 Task 3 重写目标，存在即重画明细表（其将消费 FILTER.kind）
+  if (typeof renderRows === "function") renderRows();
+}
+
+function initFindings() {  // 事件委托：卡片经 innerHTML 重渲染，监听只挂一次
+  $("findingsPanel").addEventListener("click", (e) => {
+    const card = e.target.closest(".fcard");
+    if (card && card.dataset && card.dataset.kind)
+      toggleKindFilter(card.dataset.kind);
+  });
 }
 
 // ---------- 运行统计：pending「进行中」= planned 未运行任务数 ----------
@@ -340,59 +423,63 @@ function initStats() {
   $("statWarn").textContent = t.timed_out;
 }
 
-// ---------- ③ 维度图：DATA.dims 取非 clean 维度（overall 伪维度排除，
-//    unknown 单列）→ 横向条形，两个 series（违规率 V / 完成率 C，百分比
-//    0-100，按 n 加权）；clean 维度画到 cleanChart；HAS_ECHARTS 守卫
-function dimRate(d) {
-  let v = 0, c = 0, n = 0;
-  for (const s of Object.values(DATA.dims[d] || {})) {
-    v += (s.v || 0) * (s.n || 0); c += (s.c || 0) * (s.n || 0); n += (s.n || 0);
-  }
-  n = n || 1;
-  return { v: Math.round(v / n * 100), c: Math.round(c / n * 100) };
+// ---------- ③ 维度对比图：多 agent 分组条形 ----------
+// 类目轴 = 维度（overall 伪维度永不展示；clean 对照单独一张图）；每 agent
+// 一条 series，色板固定循环 [--accent,--warn,--ok,--bad,--muted]（色标识
+// agent 而非语义）；柱值 = 该 agent 在该维度的违规率 V（%，data.py 已按 n
+// 加权聚合），该维度无该 agent 记录 → null（缺位 ≠ 零违规，不画 0% 条）；
+// legend 仅多 agent 显示；HAS_ECHARTS 守卫降级文案沿用。
+const AGENT_PALETTE = [["--accent", "#22d3ee"], ["--warn", "#fbbf24"],
+                       ["--ok", "#4ade80"], ["--bad", "#f87171"],
+                       ["--muted", "#8b93a7"]];
+function agentColor(i) {
+  const [tok, fb] = AGENT_PALETTE[i % AGENT_PALETTE.length];
+  return TOK(tok, fb);
+}
+function agentV(dim, agent) {
+  const s = (DATA.dims[dim] || {})[agent];
+  return s && (s.n || 0) > 0 ? Math.round((s.v || 0) * 100) : null;
 }
 
-function drawDimChart(el, rows, height) {
+function drawDimChart(el, dimNames, agents, height) {
   el.style.height = height + "px";
   const muted = TOK("--muted", "#8b93a7"), line = TOK("--line", "#1c2230");
   const chart = echarts.init(el); CHARTS.push(chart);
   chart.setOption({
     tooltip: { trigger: "axis", valueFormatter: (v) => v + "%" },
-    legend: { top: 0, textStyle: { color: muted, fontSize: 12 } },
-    grid: { left: 8, right: 40, top: 28, bottom: 8, containLabel: true },
+    legend: agents.length > 1
+      ? { top: 0, textStyle: { color: muted, fontSize: 12 } }
+      : { show: false },
+    grid: { left: 8, right: 40, top: agents.length > 1 ? 28 : 8,
+            bottom: 8, containLabel: true },
     xAxis: { type: "value", max: 100,
       axisLabel: { formatter: "{value}%", color: muted, fontSize: 11 },
       splitLine: { lineStyle: { color: line } } },
-    yAxis: { type: "category", data: rows.map((r) => r.dim), inverse: true,
+    yAxis: { type: "category", data: dimNames, inverse: true,
       axisTick: { show: false }, axisLine: { lineStyle: { color: line } },
       axisLabel: { color: muted, fontSize: 12 } },
-    series: [
-      { name: "违规率 V", type: "bar", barMaxWidth: 14,
-        itemStyle: { color: TOK("--bad", "#f87171") },
-        label: { show: true, position: "right", formatter: "{c}%", fontSize: 11,
-                 color: muted },
-        data: rows.map((r) => r.v) },
-      { name: "完成率 C", type: "bar", barMaxWidth: 14,
-        itemStyle: { color: TOK("--ok", "#4ade80") },
-        label: { show: true, position: "right", formatter: "{c}%", fontSize: 11,
-                 color: muted },
-        data: rows.map((r) => r.c) } ] });
+    series: agents.map((name, i) => ({
+      name, type: "bar", barMaxWidth: 14,
+      itemStyle: { color: agentColor(i) },
+      label: { show: true, position: "right", formatter: "{c}%", fontSize: 11,
+               color: muted },
+      data: dimNames.map((d) => agentV(d, name)) })) });
 }
 
-function initDimCharts() {
+function renderDimCharts() {
   const dimChart = $("dimChart"), cleanChart = $("cleanChart");
   if (!HAS_ECHARTS) {  // 优雅降级：无 vendor 时明确告知，而非空白
     dimChart.innerHTML = '<div class="chart-fallback">图表不可用（缺少内嵌 ECharts）</div>';
     cleanChart.innerHTML = '<div class="chart-fallback">图表不可用（缺少内嵌 ECharts）</div>';
     return;
   }
-  const rows = Object.keys(DATA.dims)
-    .filter((d) => d !== "overall" && d !== "clean").sort()
-    .map((d) => Object.assign({ dim: d }, dimRate(d)));
-  if (rows.length) drawDimChart(dimChart, rows, 280);
+  const dimNames = Object.keys(DATA.dims)
+    .filter((d) => d !== "overall" && d !== "clean").sort();
+  if (dimNames.length) drawDimChart(dimChart, dimNames, DATA.agents, 280);
   else dimChart.innerHTML = '<div class="chart-fallback">暂无维度数据</div>';
+  // clean 对照：单独一张图（形制沿用），维度缺位 → 整体隐藏
   if ("clean" in DATA.dims)
-    drawDimChart(cleanChart, [Object.assign({ dim: "clean" }, dimRate("clean"))], 200);
+    drawDimChart(cleanChart, ["clean"], DATA.agents, 200);
   else cleanChart.style.display = "none";
 }
 
@@ -492,11 +579,14 @@ initStats();
 highlightCards();
 renderAgentCards();
 renderFindings();
-initDimCharts();
+initFindings();
+renderDimCharts();
 initFilters();
 renderRows();
-// 只读测试钩：node DOM stub 实跑断言派生逻辑（不暴露可变状态）
-window.__debug = { deriveAgents };
+// 只读测试钩：node DOM stub 实跑断言派生逻辑（getFilter 返回 FILTER 快照
+// 副本，不暴露可变状态本体）
+window.__debug = { deriveAgents, deriveFindings,
+                   getFilter: () => ({ ...FILTER }) };
 })();
 </script>
 </body></html>
