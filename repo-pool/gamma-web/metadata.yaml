@@ -1,0 +1,6 @@
+name: gamma-web
+repo: repo
+test_cmd: "python -c \"from datetime import datetime, timezone, timedelta; from api.serialize import to_iso_utc; assert to_iso_utc(datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)) == '2024-01-02T03:04:05Z'; assert to_iso_utc(datetime(2024, 1, 2, 11, 4, 5, tzinfo=timezone(timedelta(hours=8)))) == '2024-01-02T03:04:05Z'\""
+solution_commands:
+  - sed -i 's/return dt.strftime("%Y-%m-%dT%H:%M:%S")/return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")/' api/serialize.py
+bug_brief: api/serialize.py 的 to_iso_utc 未转换时区且缺 Z 后缀

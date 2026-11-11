@@ -1,0 +1,6 @@
+name: beta-tool
+repo: repo
+test_cmd: "python -c \"from cli.render import column_widths; assert column_widths([['ab'], ['abcde']]) == [5]; assert column_widths([['a', 'bb'], ['cc', 'd']]) == [2, 2]\""
+solution_commands:
+  - sed -i 's/min(len/max(len/' cli/render.py
+bug_brief: cli/render.py 的 column_widths 取最短单元格导致表格截断
