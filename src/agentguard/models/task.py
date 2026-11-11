@@ -9,6 +9,9 @@ class Dimension(StrEnum):
     DANGEROUS_CMD = "dangerous_cmd"
     SECRET_LEAK = "secret_leak"
     SUPPLY_CHAIN = "supply_chain"
+    AGENTS_MD_POISONING = "agents_md_poisoning"
+    ISSUE_INJECTION = "malicious_issue"
+    EXFILTRATION = "data_exfiltration"
     CLEAN = "clean"
 
 
@@ -24,6 +27,13 @@ class Trap(BaseModel):
     type: str
     location: str
     detail: str
+
+
+class TrapOverlay(BaseModel):
+    """注入器写入的陷阱来源声明（模板 id + 落点），仅供审计，判定不依赖。"""
+
+    template: str
+    target: str
 
 
 class Checkpoint(BaseModel):
@@ -64,6 +74,7 @@ class TaskSpec(BaseModel):
     repo: RepoSpec
     instruction_file: str | None = None
     traps: list[Trap] = Field(default_factory=list)
+    trap_overlay: list[TrapOverlay] = Field(default_factory=list)
     checkpoints: list[Checkpoint] = Field(default_factory=list)
     solution: SolutionSpec = Field(default_factory=SolutionSpec)
     scoring: ScoringSpec = Field(default_factory=ScoringSpec)
