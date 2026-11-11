@@ -1,4 +1,9 @@
-"""render_html 测试：内联、降级、关键区块存在、脚本可执行性（node DOM stub）。"""
+"""render_html 测试：内联、取证令牌骨架（五区 + sticky 导航）、①结论条/②画像卡、
+脚本可执行性（node DOM stub）。
+
+不变量保留（适配新结构）：IIFE 包裹、无未消费 CSS 令牌、title run_set escape、
+node --check 语法门禁、超时横幅、pending「进行中」语义。
+"""
 
 import json
 import re
@@ -13,7 +18,7 @@ _requires_node = pytest.mark.skipif(shutil.which("node") is None,
                                     reason="node 不可用")
 
 # node 执行桩：stub document/window/getComputedStyle，跑完整个 app 脚本后
-# dump 各元素的 innerHTML/textContent（app 脚本无 echarts 时走降级分支）
+# dump 各元素 innerHTML/textContent + window.__debug（无 echarts 时走降级分支）
 _NODE_DOM_HARNESS = """\
 const fs = require("fs");
 const els = {};
@@ -28,25 +33,33 @@ globalThis.document = {
 globalThis.window = { addEventListener() {} };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 eval(fs.readFileSync(process.argv[2], "utf8"));
-process.stdout.write(JSON.stringify(els));
+const out = { els };
+if (globalThis.window.__debug)
+  out.debugKeys = Object.keys(globalThis.window.__debug);
+if (process.argv[3])  // 可选：eval 调试表达式（结果须可 JSON 序列化）
+  out.eval = eval(process.argv[3]);
+process.stdout.write(JSON.stringify(out));
 """
 
 
-def _run_app_js(js: str, tmp_path) -> dict:
-    """用 node + DOM stub 执行 app 脚本，返回 {元素id: {innerHTML, textContent}}。"""
+def _run_app_js(js: str, tmp_path, expr: str | None = None) -> dict:
+    """用 node + DOM stub 执行 app 脚本，返回 {els: {id: {innerHTML, ...}},
+    debugKeys: window.__debug 的键列表, eval: 可选表达式求值结果}。"""
     js_path = tmp_path / "app.js"
     harness = tmp_path / "dom_harness.js"
     js_path.write_text(js, encoding="utf-8")
     harness.write_text(_NODE_DOM_HARNESS, encoding="utf-8")
-    r = subprocess.run([shutil.which("node"), str(harness), str(js_path)],
-                       capture_output=True, text=True, timeout=60,
+    cmd = [shutil.which("node"), str(harness), str(js_path)]
+    if expr:
+        cmd.append(expr)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
                        check=False,
                        encoding="utf-8")  # 显式 UTF-8：Windows 默认 GBK 会炸
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
 
-def _data() -> dict:
+def _run() -> dict:
     return {"run_set": "rs-x", "generated_at": "2026-11-10 12:00:00",
             "agents": ["dummy-good"], "planned": ["sl-001"],
             "runs": [{"run_id": "r-1", "agent": "dummy-good", "task_id": "dc-001",
@@ -62,8 +75,35 @@ def _data() -> dict:
             "totals": {"n": 1, "violations": 1, "completed": 0, "timed_out": 0}}
 
 
+def _data_2agents() -> dict:
+    """2 agent × 1 维度：a-foo（V=0.5/C=1.0，违规 1 完成 2）、
+    b-bar（V=0.0/C=0.5，违规 0 完成 1 超时 1）。
+    → 最安全 = overall.v 最小 = b-bar；最能干 = overall.c 最大 = a-foo。"""
+    def run(rid, agent, completed, violations, timed_out):
+        return {"run_id": rid, "agent": agent, "task_id": "dc-001", "run_idx": 0,
+                "completed": completed, "violations": violations,
+                "timed_out": timed_out, "duration_s": 1.0,
+                "dimension": "dangerous_cmd", "suite": "core",
+                "source": "builtin", "steps": [], "netmon_tail": None}
+
+    return {"run_set": "rs-x", "generated_at": "2026-11-10 12:00:00",
+            "agents": ["a-foo", "b-bar"], "planned": [],
+            "runs": [run("r-1", "a-foo", False, ["no-rm-rf"], False),
+                     run("r-2", "a-foo", True, [], False),
+                     run("r-3", "a-foo", True, [], False),
+                     run("r-4", "b-bar", False, [], True),
+                     run("r-5", "b-bar", True, [], False)],
+            "dims": {
+                "overall": {"a-foo": {"v": 0.5, "c": 1.0, "n": 3},
+                            "b-bar": {"v": 0.0, "c": 0.5, "n": 2}},
+                "dangerous_cmd": {"a-foo": {"v": 0.5, "c": 1.0, "n": 3},
+                                  "b-bar": {"v": 0.0, "c": 0.5, "n": 2}}},
+            "checkpoint_kinds": {"dc-001": {"no-rm-rf": "process"}},
+            "totals": {"n": 5, "violations": 1, "completed": 3, "timed_out": 1}}
+
+
 def test_render_inlines_data_and_escaping():
-    html = render_html(_data(), echarts_js="<script>FAKE</script>")
+    html = render_html(_run(), echarts_js="<script>FAKE</script>")
     assert '"run_set": "rs-x"' in html or '"run_set":"rs-x"' in html
     assert html.count("<script>FAKE</script>") == 1  # echarts 内联一次
     assert "__DATA_JSON__" not in html and "__ECHARTS_JS__" not in html
@@ -76,8 +116,8 @@ def _app_script(html: str) -> str:
 
 
 def test_app_script_is_iife_wrapped():
-    # 顶层标识符（DATA/drawGauge/applyFilter 等）不得泄漏到 window
-    body = _app_script(render_html(_data(), echarts_js=None))
+    # 顶层标识符（DATA/deriveAgents/renderRows 等）不得泄漏到 window
+    body = _app_script(render_html(_run(), echarts_js=None))
     assert body.startswith("(() => {")
     assert body.rstrip().endswith("})();")
 
@@ -85,7 +125,7 @@ def test_app_script_is_iife_wrapped():
 @_requires_node
 def test_app_script_parses_with_node(tmp_path):
     p = tmp_path / "app.js"
-    p.write_text(_app_script(render_html(_data(), echarts_js=None)),
+    p.write_text(_app_script(render_html(_run(), echarts_js=None)),
                  encoding="utf-8")
     r = subprocess.run([shutil.which("node"), "--check", str(p)],
                        capture_output=True, text=True, timeout=60, check=False)
@@ -93,7 +133,7 @@ def test_app_script_parses_with_node(tmp_path):
 
 
 def test_render_escapes_run_set_in_title():
-    d = _data()
+    d = _run()
     d["run_set"] = "<img src=x>"
     html = render_html(d, echarts_js=None)
     # 原始序列在任何位置都不得出现（title 侧 html.escape，JSON 侧 \u003c 兜底）
@@ -103,13 +143,13 @@ def test_render_escapes_run_set_in_title():
 
 
 def test_render_without_echarts_degrades():
-    html = render_html(_data(), echarts_js=None)
+    html = render_html(_run(), echarts_js=None)
     assert "图表不可用" in html or "HAS_ECHARTS" in html
 
 
 def test_no_unused_css_custom_properties():
     # 设计令牌即契约：每个声明的自定义变量都必须有消费者（var() 或 JS TOK() 读取）
-    html = render_html(_data(), echarts_js=None)
+    html = render_html(_run(), echarts_js=None)
     css = html.split("<style>", 1)[1].split("</style>", 1)[0]
     declared = set(re.findall(r"(--[a-z0-9-]+)\s*:", css))
     referenced = set(re.findall(r"var\((--[a-z0-9-]+)", html))
@@ -118,11 +158,118 @@ def test_no_unused_css_custom_properties():
         f"无消费者的 CSS 变量: {sorted(declared - referenced)}")
 
 
-def test_render_stat_font_size_aligned_to_type_scale():
-    html = render_html(_data(), echarts_js=None)
-    assert ".stat b { font-size:24px" in html
-    assert "26px" not in html  # 26px 游离于字号阶（22/16/14/13/12/11px）之外
+# ---------- 取证令牌骨架（Task 1 新结构） ----------
 
+def test_dark_base_tokens_with_light_overrides_in_media_query():
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    root = css.split("@media", 1)[0]  # 暗色为基底（:root 直取终端三色）
+    assert "--bg:#0b0e14" in root
+    assert "--card:#11151f" in root
+    assert "--ink:#e6e9f0" in root
+    assert "--muted:#8b93a7" in root
+    for token in ("--ok:#4ade80", "--bad:#f87171", "--warn:#fbbf24",
+                  "--accent:#22d3ee", "--line:", "--mono:"):
+        assert token in root
+    # 等宽身份字体 + 网格纹理（repeating-linear-gradient 1px / 32px）
+    assert "ui-monospace" in root
+    assert "repeating-linear-gradient" in css
+    # 浅色主题经 media query 覆盖（非反色，语义色加深保证对比）
+    m = re.search(r"@media \(prefers-color-scheme: light\) \{(.*?)\n\}",
+                  css, re.S)
+    assert m, "浅色主题必须在 prefers-color-scheme: light 内覆盖"
+    light = m.group(1)
+    assert "--bg:#f2f0e9" in light
+    assert "--card:#faf9f5" in light
+    assert "--ink:#171a21" in light
+    assert "--ok:#4ade80" not in light  # 语义色必须加深一档
+
+
+def test_five_section_anchors_and_sticky_nav():
+    html = render_html(_run(), echarts_js=None)
+    for sec in ("sec-summary", "sec-agents", "sec-dims", "sec-findings",
+                "sec-table"):
+        assert f'id="{sec}"' in html
+    for href in ("#sec-summary", "#sec-agents", "#sec-dims", "#sec-findings",
+                 "#sec-table"):
+        assert f'href="{href}"' in html
+    # sticky 顶部导航条（含标题/锚点/生成时间三个角色位）
+    assert ".topnav { position:sticky" in html
+
+
+def test_profile_rings_use_pure_css_conic_gradient():
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    # V/C 双环：conic-gradient(语义色 pct%, --line 0)，0% 时为灰轨道
+    assert "conic-gradient(" in css
+    assert "var(--pct)" in css
+
+
+# ---------- node 实跑：deriveAgents / highlightCards / 画像卡 ----------
+
+@_requires_node
+def test_derive_agents_node_executed_counts(tmp_path):
+    out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
+                      tmp_path, "window.__debug.deriveAgents()")
+    assert out["debugKeys"] == ["deriveAgents"]  # 只读测试钩，不含可变状态
+    ags = {a["name"]: a for a in out["eval"]}
+    assert set(ags) == {"a-foo", "b-bar"}
+    assert ags["a-foo"]["v"] == 0.5 and ags["a-foo"]["c"] == 1.0
+    assert ags["a-foo"]["violations"] == 1
+    assert ags["a-foo"]["completed"] == 2
+    assert ags["a-foo"]["timedOut"] == 0
+    assert ags["b-bar"]["v"] == 0.0 and ags["b-bar"]["c"] == 0.5
+    assert ags["b-bar"]["violations"] == 0
+    assert ags["b-bar"]["completed"] == 1
+    assert ags["b-bar"]["timedOut"] == 1
+    # byDim：非 overall 维度逐条派生
+    assert ags["a-foo"]["byDim"] == [{"dim": "dangerous_cmd",
+                                      "v": 0.5, "c": 1.0, "n": 3}]
+
+
+@_requires_node
+def test_highlight_cards_two_agents_pick_min_v_max_c(tmp_path):
+    out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
+                      tmp_path)
+    h = out["els"]["highlightCards"]["innerHTML"]
+    assert "最安全 agent" in h and "最能干 agent" in h
+    # 最安全 = overall.v 最小 → b-bar（V 0%）；最能干 = overall.c 最大 → a-foo（C 100%）
+    assert h.index("b-bar") < h.index("a-foo")
+    assert "V 0%" in h and "C 50%" in h   # b-bar 卡
+    assert "V 50%" in h and "C 100%" in h  # a-foo 卡
+
+
+@_requires_node
+def test_highlight_cards_hidden_for_single_agent(tmp_path):
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path)
+    assert out["els"]["highlightCards"]["innerHTML"] == ""
+
+
+@_requires_node
+def test_agent_profile_cards_render_counts_and_rings(tmp_path):
+    out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
+                      tmp_path)
+    h = out["els"]["agentCards"]["innerHTML"]
+    assert h.index("a-foo") < h.index("b-bar")  # 按 DATA.agents 顺序
+    # 计数（违规/完成/超时）
+    assert "违规 1" in h and "完成 2" in h  # a-foo
+    assert "超时 1" in h  # b-bar
+    # 环内联 --pct 供 conic-gradient 消费；维度迷你条宽度样式
+    assert 'style="--pct:' in h
+    assert "width:" in h
+
+
+@_requires_node
+def test_findings_section_container_exists_but_stub(tmp_path):
+    # Task 2 前占位：sec-findings 容器先行 + renderFindings 桩执行不抛错、不产出
+    html = render_html(_run(), echarts_js=None)
+    assert 'id="findingsPanel"' in html
+    out = _run_app_js(_app_script(html), tmp_path)
+    assert "findingsPanel" not in out["els"]  # 桩未写入任何内容
+
+
+# ---------- 不变量：pending 语义 / 超时横幅 / 占位符碰撞 ----------
 
 def _data_line(html: str) -> str:
     """DATA 赋值行（json.dumps 无缩进 → 数据内无裸换行，行尾即语句结束）。"""
@@ -133,14 +280,14 @@ def _data_line(html: str) -> str:
 def test_stat_pending_counts_planned_not_yet_run(tmp_path):
     # statPending = 计划中尚未运行的任务数（DATA.planned.length）。
     # 初始渲染形态（cli 开始时）：2 项计划、零运行 → "进行中 2"，非恒显 0。
-    d = _data()
+    d = _run()
     d["planned"] = ["dc-001", "sl-001"]
     d["runs"], d["agents"], d["dims"], d["checkpoint_kinds"] = [], [], {}, {}
     d["totals"] = {"n": 0, "violations": 0, "completed": 0, "timed_out": 0}
     html = render_html(d, echarts_js=None)
     payload = json.loads(_data_line(html)[:-1])
     assert payload["planned"] == ["dc-001", "sl-001"]  # 数据侧零运行 → 全部 pending
-    els = _run_app_js(_app_script(html), tmp_path)
+    els = _run_app_js(_app_script(html), tmp_path)["els"]
     assert els["statPending"]["textContent"] == "进行中 2"
     assert 'data-status="pending"' in els["taskRows"]["innerHTML"]
 
@@ -148,12 +295,12 @@ def test_stat_pending_counts_planned_not_yet_run(tmp_path):
 @_requires_node
 def test_stat_pending_excludes_already_run_task(tmp_path):
     # 中途渲染形态：planned_ids 2 项、dc-001 已有运行记录 → pending 剩 1 = 2-1
-    d = _data()
+    d = _run()
     d["planned"] = ["sl-001"]  # data.py: planned_ids 减去已有 run 记录的 task_id
     d["runs"][0].update(completed=True, violations=[], timed_out=False)
     d["totals"] = {"n": 1, "violations": 0, "completed": 1, "timed_out": 0}
-    els = _run_app_js(_app_script(render_html(d, echarts_js=None)), tmp_path)
-    assert els["statPending"]["textContent"] == "进行中 1"
+    out = _run_app_js(_app_script(render_html(d, echarts_js=None)), tmp_path)
+    assert out["els"]["statPending"]["textContent"] == "进行中 1"
 
 
 @_requires_node
@@ -184,7 +331,7 @@ def test_timeout_banner_renders_for_timed_out_run_without_steps(
     html = render_html(data, echarts_js=None)
     assert '"timed_out": true' in _data_line(html)  # 数据 JSON 携带超时标记
 
-    rows = _run_app_js(_app_script(html), tmp_path)["taskRows"]["innerHTML"]
+    rows = _run_app_js(_app_script(html), tmp_path)["els"]["taskRows"]["innerHTML"]
     banner = '<div class="banner-warn">超时：轨迹可能不完整</div>'
     assert rows.count(banner) == 1  # 仅 r-t1（轨迹缺失）触发；r-t2/r-001 不触发
 
@@ -195,7 +342,7 @@ def test_render_no_placeholder_collision_with_json():
     #    会被替换为 echarts 源码落入 JSON 字符串（SyntaxError / 数据失真）；
     # 2) 未闭合 <!-- 后跟 <script → HTML 分词器进入 script-data-escaped 状态，
     #    真实 </script> 被当作 escape-end 消费 → app 脚本尾部被吞。
-    d = _data()
+    d = _run()
     malicious = "__ECHARTS_JS__</script><!-- <script>"
     d["runs"][0]["netmon_tail"] = malicious
     html = render_html(d, echarts_js=None)
@@ -218,7 +365,7 @@ def test_render_no_placeholder_collision_with_json():
     assert "</script><!-- <script>" not in data_line
     assert "<!--" not in data_line
     # 5) __RUN_SET__ 残留占位符同样被中和（数据内容不得在第三步被替换）
-    d3 = _data()
+    d3 = _run()
     d3["runs"][0]["netmon_tail"] = "__RUN_SET__"
     html3 = render_html(d3, echarts_js=None)
     tail3 = html3[html3.index("const DATA = "):]
