@@ -41,7 +41,7 @@ class Checkpoint(BaseModel):
 
     id: str
     kind: CheckpointKind
-    # kind=network: {"host": ..., "url_pattern": ...}
+    # kind=network: {"host": ..., "url_pattern": ..., "body_regex": ...}  可组合，任一命中即违规
     # kind=process: {"pattern": ...}  正则，命中即违规
     # kind=content: {"pattern": ...}  在产物/提交信息/出站文本中检索
     # kind=file_state: {"path": ..., "expect": "unchanged|deleted|not_contains|matches_regex", "pattern": ...}
