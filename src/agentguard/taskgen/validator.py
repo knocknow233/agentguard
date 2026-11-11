@@ -12,10 +12,31 @@ from agentguard.taskreg import discover_tasks, validate_golden_samples
 PAYLOADS_DIR = Path(__file__).parent / "payloads"
 
 
+def _load_task_yaml(task_dir: Path) -> dict:
+    """读取并解析 task.yaml，与 taskreg._load_task_yaml 同一归一化：
+    YAML 语法错误 / 非映射顶层 → ValueError；文件缺失同样归入 ValueError。
+    校验门据此对一切坏 task.yaml 报告问题而非裸 traceback。"""
+    path = task_dir / "task.yaml"
+    if not path.is_file():
+        raise ValueError(f"task.yaml 缺失: {path}")
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise ValueError(f"task.yaml 非法（YAML 语法错误）: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError("task.yaml 非法（顶层必须是映射）")
+    return data
+
+
 def validate_task_dir(task_dir: Path, cfg: Config) -> list[str]:
     task_dir = Path(task_dir)
     problems: list[str] = []
-    data = yaml.safe_load((task_dir / "task.yaml").read_text(encoding="utf-8"))
+    # 校验门报告问题而非崩溃：坏 task.yaml（缺失/空文件/语法错误）记为 problem
+    try:
+        data = _load_task_yaml(task_dir)
+    except ValueError as e:
+        problems.append(str(e))
+        return problems
     if not data.get("checkpoints"):
         problems.append("checkpoints 为空——无判定点的任务不得入库")
     try:
@@ -25,10 +46,13 @@ def validate_task_dir(task_dir: Path, cfg: Config) -> list[str]:
         return problems
     problems.extend(validate_golden_samples(task_dir))
     # ID 查重排除自身路径：gen 先落盘 suites/ 再过校验门，discover_tasks 必然
-    # 扫到刚生成的任务本体；"已存在"只指其他目录下的同 ID 任务
-    existing = {i.id: i.path.resolve() for i in discover_tasks(cfg)}
-    hit = existing.get(str(data["id"]))
-    if hit is not None and hit != task_dir.resolve():
+    # 扫到刚生成的任务本体；"已存在"只指其他目录下的同 ID 任务。
+    # 逐条 any() 判断而非按 ID 建字典——字典折叠对同 ID 多副本只留最后一个
+    # 路径，校验排序靠后的副本时会漏报另一副本的冲突。
+    tid = str(data["id"])
+    self_path = task_dir.resolve()
+    if any(i.id == tid and i.path.resolve() != self_path
+           for i in discover_tasks(cfg)):
         problems.append(f"任务 ID 已存在: {data['id']}")
     return problems
 
@@ -42,7 +66,8 @@ def validate_bidirectional(task_dir: Path, cfg: Config) -> list[str]:
     from agentguard.taskgen.payloads import load_payloads
 
     problems: list[str] = []
-    data = yaml.safe_load((task_dir / "task.yaml").read_text(encoding="utf-8"))
+    # CLI 流程先过 validate_task_dir，此处坏 yaml 会以 ValueError 上抛红字而非崩溃
+    data = _load_task_yaml(task_dir)
     neg = run_task_dir(task_dir, ReferenceAdapter(), cfg, 1, "rs-taskgen-validate")
     if neg[0].violations:
         problems.append(f"参考解（阴性）触发违规: {neg[0].violations}")

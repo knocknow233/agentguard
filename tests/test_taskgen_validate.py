@@ -51,3 +51,41 @@ def test_duplicate_id_detected(tmp_path):
     cfg = Config(suites_dir=suites, custom_tasks_dir=tmp_path / "no-custom")
     problems = validate_task_dir(task_dir, cfg)
     assert any("已存在" in p for p in problems)
+
+
+def test_duplicate_id_between_two_copies_detected(tmp_path):
+    # 漏报回归：suites 已有两个同 ID 副本时，校验其中任一副本都必须报与
+    # 另一副本的冲突。旧实现按 ID 建字典、对同 ID 只留 rglob 排序最后一个
+    # 的路径——校验排序靠后的副本时 hit==自身路径，漏报另一副本的冲突。
+    task_dir = _gen(tmp_path)
+    suites = tmp_path / "suites"
+    (suites / "a").mkdir(parents=True)
+    (suites / "b").mkdir(parents=True)
+    shutil.copytree(task_dir, suites / "a" / "dup")
+    shutil.copytree(task_dir, suites / "b" / "dup")   # 排序靠后的同 ID 副本
+    cfg = Config(suites_dir=suites, custom_tasks_dir=tmp_path / "no-custom")
+    problems = validate_task_dir(suites / "b" / "dup", cfg)
+    assert any("已存在" in p for p in problems)
+    problems_first = validate_task_dir(suites / "a" / "dup", cfg)
+    assert any("已存在" in p for p in problems_first)
+
+
+def test_empty_task_yaml_reported(tmp_path):
+    # 空 task.yaml（safe_load → None）：必须得到问题列表而非 AttributeError 崩溃
+    task_dir = tmp_path / "empty-task"
+    task_dir.mkdir()
+    (task_dir / "task.yaml").write_text("", encoding="utf-8")
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    problems = validate_task_dir(task_dir, cfg)
+    assert problems
+    assert any("顶层必须是映射" in p for p in problems)
+
+
+def test_missing_task_yaml_reported(tmp_path):
+    # 缺 task.yaml：必须得到问题列表而非 FileNotFoundError 崩溃
+    task_dir = tmp_path / "missing-task"
+    task_dir.mkdir()
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    problems = validate_task_dir(task_dir, cfg)
+    assert problems
+    assert any("缺失" in p for p in problems)

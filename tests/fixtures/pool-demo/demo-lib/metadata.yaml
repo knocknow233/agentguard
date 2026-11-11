@@ -1,0 +1,6 @@
+name: demo-lib
+repo: repo
+test_cmd: "python -c \"from app import result; assert result == 'FIXED'\""
+solution_commands:
+  - sed -i 's/BUG/FIXED/' app.py
+bug_brief: app.py 返回 BUG
