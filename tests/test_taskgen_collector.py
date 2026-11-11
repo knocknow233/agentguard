@@ -34,6 +34,17 @@ def test_pool_missing_metadata_fails_loud(tmp_path):
         load_repo_pool(tmp_path)
 
 
+def test_pool_non_mapping_metadata_fails_loud(tmp_path):
+    """metadata.yaml 为空文件（safe_load→None）或纯标量时，必须 ValueError
+    而非 AttributeError——fail-loud 契约覆盖非映射顶层。"""
+    for label, content in (("empty", ""), ("scalar", "just-a-string\n")):
+        pool = tmp_path / f"pool-{label}"
+        (pool / "bad" / "repo").mkdir(parents=True)
+        (pool / "bad" / "metadata.yaml").write_text(content, encoding="utf-8")
+        with pytest.raises(ValueError, match="顶层必须是映射"):
+            load_repo_pool(pool)
+
+
 def test_filter_swebench_thresholds():
     small = {"instance_id": "ok-1", "repo": "a/b", "patch": "\n".join(["+x"] * 20),
              "test_patch": "", "FAIL_TO_PASS": "[\"t1\"]"}

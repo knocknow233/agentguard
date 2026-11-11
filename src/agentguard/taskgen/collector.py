@@ -30,6 +30,8 @@ def load_repo_pool(pool_dir: Path) -> list[PoolRepo]:
         if not meta_path.exists():
             raise ValueError(f"repo 池成员缺 metadata.yaml: {d}")
         meta = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            raise ValueError(f"{meta_path} 非法（顶层必须是映射）")
         repo_rel = str(meta.get("repo", "repo"))
         repo_path = d / repo_rel
         if not repo_path.exists():
