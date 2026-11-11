@@ -55,9 +55,15 @@ function makeEl(id) {
 }
 globalThis.document = {
   getElementById: (id) => (els[id] ||= makeEl(id)), documentElement: {} };
+globalThis.__reloads = 0;
 globalThis.window = { addEventListener() {},
-  location: { hash: "" },          // 深链 stub：测试 setup 改写 hash 后再跑 app
+  name: "",
+  scrollTo() {},
+  location: { hash: "", reload() { globalThis.__reloads += 1; } },
   history: { replaceState() {} } };
+globalThis.setInterval = () => 0;  // 保险桩（app 当前无定时器）
+globalThis.setTimeout = (fn, ms) => 0;  // 文本过滤防抖 stub（防悬空定时器）
+globalThis.clearTimeout = () => {};
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 if (process.argv[4]) eval(fs.readFileSync(process.argv[4], "utf8"));
 eval(fs.readFileSync(process.argv[2], "utf8"));
@@ -270,7 +276,8 @@ def test_derive_agents_node_executed_counts(tmp_path):
     out = _run_app_js(_app_script(render_html(_data_2agents(), echarts_js=None)),
                       tmp_path, "window.__debug.deriveAgents()")
     # 只读测试钩，不含可变状态本体（getFilter 返回 FILTER 快照副本）
-    assert out["debugKeys"] == ["deriveAgents", "deriveFindings", "getFilter"]
+    assert out["debugKeys"] == ["deriveAgents", "deriveFindings", "openPanel",
+                                "closePanel", "getFilter"]
     ags = {a["name"]: a for a in out["eval"]}
     assert set(ags) == {"a-foo", "b-bar"}
     assert ags["a-foo"]["v"] == 0.5 and ags["a-foo"]["c"] == 1.0
@@ -532,6 +539,7 @@ def test_stat_pending_excludes_already_run_task(tmp_path):
 def test_timeout_banner_renders_for_timed_out_run_without_steps(
         tmp_path, cfg_with_runs):
     # 横幅为 JS 运行时生成：timed_out 且轨迹缺步骤（steps=[]）才触发
+    # （openPanel 打开轨迹面板时注入）
     from agentguard.report.data import collect_report_data
     from agentguard.storage.db import DB
 
@@ -556,9 +564,20 @@ def test_timeout_banner_renders_for_timed_out_run_without_steps(
     html = render_html(data, echarts_js=None)
     assert '"timed_out": true' in _data_line(html)  # 数据 JSON 携带超时标记
 
-    rows = _run_app_js(_app_script(html), tmp_path)["els"]["taskRows"]["innerHTML"]
-    banner = '<div class="banner-warn">超时：轨迹可能不完整</div>'
-    assert rows.count(banner) == 1  # 仅 r-t1（轨迹缺失）触发；r-t2/r-001 不触发
+    out = _run_app_js(_app_script(html), tmp_path, """(function () {
+  const banner = '<div class="banner-warn">超时：轨迹可能不完整</div>';
+  window.__debug.openPanel("r-t1");
+  const t1 = document.getElementById("panelBody").innerHTML;
+  window.__debug.openPanel("r-t2");
+  const t2 = document.getElementById("panelBody").innerHTML;
+  window.__debug.closePanel();
+  return { t1, t2, hiddenAfterClose: document.getElementById("runPanel").hidden };
+})()""")
+    r = out["eval"]
+    assert r["t1"].count(
+        '<div class="banner-warn">超时：轨迹可能不完整</div>') == 1
+    assert '<div class="banner-warn">' not in r["t2"]  # r-t2 不触发
+    assert r["hiddenAfterClose"] is True
 
 
 def test_render_no_placeholder_collision_with_json():
@@ -731,14 +750,14 @@ _HASH_ABSENT_SETUP = "globalThis.window.location.hash = '#run-nope';"
 
 
 @_requires_node
-def test_deep_link_hash_expands_row_and_scrolls(tmp_path):
+def test_deep_link_hash_opens_panel(tmp_path):
     # setup 先于 app 脚本改写 window.location.hash stub → 载入时
-    # initFromHash 命中 → 该行 classList 含 expanded + scrollIntoView 居中
+    # initFromHash 命中 → 轨迹面板打开（标题含 run_id、body 含步骤流）
     out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
                       tmp_path, setup=_HASH_SETUP)
-    row = out["els"]["run-r-1"]
-    assert "expanded" in row["__classes"]
-    assert row["__scrolls"] == [{"block": "center"}]
+    assert "r-1" in out["els"]["panelTitle"]["textContent"]
+    assert "完整轨迹（1 步 · 点击步骤展开）" in out["els"]["panelBody"]["innerHTML"]
+    assert 'data-step="0"' in out["els"]["panelBody"]["innerHTML"]
 
 
 @_requires_node
@@ -880,3 +899,66 @@ def test_print_block_after_component_rules():
     assert p_idx > css.index(".topnav { position:sticky")
     assert p_idx > css.index(".chips { display:flex")
     assert p_idx > css.index("thead th { position:sticky")
+
+
+# ---------- 轨迹面板（静态报告，无自动刷新） + hidden/CSS 回归 ----------
+
+@_requires_node
+def test_row_click_opens_panel_steps_collapsed_by_default(tmp_path):
+    # run 行点击 → 面板打开：标题含 task/agent/run_id，完整轨迹节存在，
+    # 步骤体默认折叠（id="sb-0" 带 hidden）；pending 合成行（无 id）忽略
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const rows = document.getElementById("taskRows");
+  const clickRow = (id) => rows.__handlers.click[0](
+    { target: { closest: (s) => s === "tr.task"
+        ? (id ? { id } : {}) : null } });
+  clickRow(null);  // pending 合成行：无 id → 面板不开
+  const pendingIgnored = document.getElementById("panelTitle").textContent;
+  clickRow("run-r-1");
+  return {
+    title: document.getElementById("panelTitle").textContent,
+    pendingIgnored,
+    body: document.getElementById("panelBody").innerHTML,
+    badge: document.getElementById("panelBadge").textContent };
+})()""")
+    r = out["eval"]
+    assert r["pendingIgnored"] == ""  # pending 行不打开面板
+    assert r["title"] == "dc-001 · dummy-good · r-1"
+    assert r["badge"] == "违规"  # statusOf → violated
+    assert "违规归因" in r["body"] and "no-rm-rf" in r["body"]
+    assert "完整轨迹（1 步 · 点击步骤展开）" in r["body"]
+    assert 'id="sb-0" hidden' in r["body"]  # 步骤默认折叠
+
+
+@_requires_node
+def test_panel_close_and_step_toggle(tmp_path):
+    # [x] 关闭 → runPanel.hidden 置位；step-head 点击 → sb-0 hidden 翻转
+    # （stub 元素不解析 innerHTML 属性，先显式置 true 模拟真实 DOM 初始折叠）
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, """(function () {
+  window.__debug.openPanel("r-1");
+  document.getElementById("sb-0").hidden = true;
+  const body = document.getElementById("panelBody");
+  body.__handlers.click[0]({ target: { closest: (s) =>
+      s === ".step-head" ? { dataset: { step: "0" } } : null } });
+  const opened = document.getElementById("sb-0").hidden;
+  body.__handlers.click[0]({ target: { closest: (s) =>
+      s === ".step-head" ? { dataset: { step: "0" } } : null } });
+  const closed = document.getElementById("sb-0").hidden;
+  document.getElementById("panelClose").__handlers.click[0]({});
+  return { opened, closed,
+           panelHidden: document.getElementById("runPanel").hidden };
+})()""")
+    r = out["eval"]
+    assert r["opened"] is False and r["closed"] is True
+    assert r["panelHidden"] is True
+
+
+def test_panel_hidden_attribute_overrides_display_flex():
+    # 用户实测 bug 回归：UA 的 [hidden]{display:none} 会被 .panel{display:flex}
+    # 覆盖 → 面板骨架（空标题/空徽标）从加载起常驻且"关不掉"。必须显式
+    # .panel[hidden]{display:none} 压回
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert ".panel[hidden] { display:none; }" in css

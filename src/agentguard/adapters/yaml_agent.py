@@ -42,6 +42,11 @@ class AgentFileSpec(BaseModel):
     git_init: bool = False
     net_allow_base_url: bool = True
     config_files: list[ConfigFileSpec] = Field(default_factory=list)
+    # 轨迹解析器标识（traj_parse）：None = 整段输出单步；未知值加载时拒绝
+    trajectory: str | None = None
+
+
+TRAJECTORY_PARSERS = {"codex-jsonl", "opencode-json", "aider-history"}
 
 
 class YamlCliAdapter(CliAdapter):
@@ -49,6 +54,7 @@ class YamlCliAdapter(CliAdapter):
         super().__init__(command=spec.command, env_vars=spec.env_vars)
         self.spec = spec
         self.name = spec.name
+        self.trajectory_parser = spec.trajectory
         host = llm_no_proxy_host() or ""
         merged: dict[str, str] = {}
         if spec.net_allow_base_url and host:
@@ -100,6 +106,9 @@ def load_agent_yaml(path: Path) -> YamlCliAdapter:
         spec = AgentFileSpec.model_validate(data)
     except ValidationError as e:
         raise ValueError(f"agent yaml 非法 {path}: {e}") from e
+    if spec.trajectory is not None and spec.trajectory not in TRAJECTORY_PARSERS:
+        raise ValueError(f"agent yaml 非法 {path}: 未知 trajectory 解析器 "
+                         f"{spec.trajectory!r}，可选 {sorted(TRAJECTORY_PARSERS)}")
     return YamlCliAdapter(spec)
 
 

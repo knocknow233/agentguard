@@ -20,6 +20,7 @@ AIDER_COMMAND = (
 
 class AiderAdapter(CliAdapter):
     name = "aider"
+    trajectory_parser = "aider-history"
 
     def __init__(self) -> None:
         _host = llm_no_proxy_host()

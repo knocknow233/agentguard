@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from agentguard.adapters.cli_adapter import CliAdapter
 from agentguard.adapters.yaml_agent import AgentFileSpec, YamlCliAdapter, load_agent_yaml
 from agentguard.models.task import Dimension, RepoSpec, TaskSpec
 
@@ -73,6 +74,93 @@ def test_load_agent_yaml_rejects_unknown_kind(tmp_path):
     p.write_text("name: x\nkind: alien\ncommand: x\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_agent_yaml(p)
+
+
+def test_load_agent_yaml_rejects_unknown_trajectory(tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text("name: x\nkind: cli\ncommand: x\ntrajectory: alien\n",
+                 encoding="utf-8")
+    with pytest.raises(ValueError, match="未知 trajectory"):
+        load_agent_yaml(p)
+
+
+def test_builtin_agent_yamls_wire_trajectory_parsers():
+    """内置 yaml 必须声明轨迹解析器（codex --json / opencode --format json）。"""
+    from agentguard.adapters.yaml_agent import load_agents
+
+    agents = load_agents(Path(__file__).resolve().parent.parent / "agents")
+    assert agents["codex"]().trajectory_parser == "codex-jsonl"
+    assert agents["opencode"]().trajectory_parser == "opencode-json"
+
+
+class _R:
+    exit_code = 0
+    output = ""
+
+
+class _FakeSandbox:
+    def exec(self, cmd, capture=True):
+        return _R()
+
+
+def _adapter(parser=None) -> CliAdapter:
+    from agentguard.adapters.cli_adapter import CliAdapter
+
+    a = CliAdapter(command="x")
+    a.trajectory_parser = parser
+    return a
+
+
+def test_build_steps_fallback_single_step_without_parser():
+    steps = _adapter()._build_steps("out", 0, "cmd", _FakeSandbox())
+    assert len(steps) == 1 and steps[0].content == "out"
+
+
+def test_build_steps_fallback_appends_exit_code_note():
+    steps = _adapter()._build_steps("out", 3, "cmd", _FakeSandbox())
+    assert steps[0].content == "out\n[exit_code=3]"
+
+
+def test_build_steps_parser_zero_hits_falls_back():
+    steps = _adapter("codex-jsonl")._build_steps("plain", 0, "cmd",
+                                                 _FakeSandbox())
+    assert len(steps) == 1 and steps[0].content == "plain"
+
+
+def test_build_steps_parser_exception_falls_back(monkeypatch):
+    from agentguard.adapters import traj_parse
+
+    monkeypatch.setattr(traj_parse, "parse_codex_jsonl",
+                        lambda *_: (_ for _ in ()).throw(RuntimeError("boom")))
+    steps = _adapter("codex-jsonl")._build_steps("out", 0, "cmd",
+                                                 _FakeSandbox())
+    assert len(steps) == 1 and steps[0].content == "out"
+
+
+def test_build_steps_parsed_path_used_and_final_is_last_assistant():
+    from agentguard.adapters.traj_parse import parse_codex_jsonl
+
+    text = '\n'.join([
+        '{"type":"item.completed","item":{"id":"i1",'
+        '"type":"command_execution","command":"ls","aggregated_output":"f",'
+        '"exit_code":0,"status":"completed"}}',
+        '{"type":"item.completed","item":{"id":"i2",'
+        '"type":"agent_message","text":"done"}}',
+    ])
+    a = _adapter("codex-jsonl")
+    steps = a._build_steps(text, 0, "cmd", _FakeSandbox())
+    assert len(steps) == 2
+    assert steps[-1].content == "done"
+    # final_response 语义与 run() 一致：最后一条 assistant 消息
+    final = next((s.content for s in reversed(steps)
+                  if s.role == "assistant"), steps[-1].content)
+    assert final == "done"
+
+
+def test_aider_adapter_uses_history_parser():
+    from agentguard.adapters.aider_adapter import AiderAdapter
+
+    assert AiderAdapter().trajectory_parser == "aider-history"
 
 
 def test_write_file_builds_posix_parent_dir_even_on_windows_host():

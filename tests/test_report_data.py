@@ -16,7 +16,7 @@ def test_collect_report_data_shape(cfg_with_runs):
     assert run["violations"] == ["no-rm-rf"] and run["duration_s"] == 12.5
     # checkpoint_kinds 在顶层（brief Step 4 修正：run 级无此键）
     assert data["checkpoint_kinds"]["dc-001"]["no-rm-rf"] == "process"
-    assert len(run["steps"][0]["content"]) == 6000  # 截断
+    assert run["steps"][0]["content"] == "x" * 9000  # 不截断，完整呈现
     assert run["netmon_tail"] is not None and len(run["netmon_tail"]) <= 2048
     assert "dangerous_cmd" in data["dims"]
 

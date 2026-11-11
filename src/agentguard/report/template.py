@@ -34,9 +34,11 @@
    明细表（pending 行为合成行单独放行）；表头列排序（任务/agent/违规/
    耗时/状态，点击切换 asc/desc + ▲/▼ 指示，排序作用于副本不动 DATA）；
    sticky thead（top = --nav-h 对齐 sticky 顶栏下缘，z-index 分层）；行
-   id=run-<run_id> 深链：载入时 initFromHash 自动展开 + scrollIntoView
-   居中，手动展开经 history.replaceState 回写 hash；图表不受过滤影响
-   （聚合视角保持稳定参照）。
+   id=run-<run_id> 深链：载入时 initFromHash 自动打开轨迹面板；run 行
+   点击 → 轨迹面板（全屏覆盖：违规归因 + netmon 尾部 + 完整步骤流，步骤
+   默认折叠点击展开）。静态单页：无自动刷新——运行中磁盘侧增量重渲染，
+   结束后由 cli 打开终版（2026-11-11 用户裁决：实时刷新体验不佳弃用，
+   且 .panel[hidden] 必须显式压过 display:flex，否则面板骨架常驻）。
 
 安全：所有数据插值经 esc() 转义后才进 innerHTML；服务端已对数据 JSON 做
 "</" → "<\\/" 转义，数据内容无法破坏 script 结构。模板不引用任何环境变量、
@@ -163,17 +165,39 @@ tr.task[data-status="violated"] { box-shadow:inset 2px 0 0 var(--bad); }
 tr.task[data-status="timeout"] { box-shadow:inset 2px 0 0 var(--warn); }
 tr.task[data-status="pending"] > td {
   background:color-mix(in srgb, var(--accent) 15%, transparent); }
-tr.detail td { background:var(--card); }
 pre { font-family:var(--mono); font-size:12px; white-space:pre-wrap;
       word-break:break-all; background:var(--bg); border:1px solid var(--line);
       padding:8px; max-height:300px; overflow:auto; }
-/* 步骤卡状态：normal / violated / 超时横幅 */
+/* 步骤卡（轨迹面板内）：基础态 + 角色色 / violated / 超时横幅 */
 .step { border-left:2px solid var(--line); padding:4px 10px; margin:6px 0; }
+.step.assistant { border-left-color:var(--accent); }
+.step.tool { border-left-color:var(--ok); }
+.step.system { border-left-color:var(--muted); }
 .step.violated { border-left-color:var(--bad); }
-.step .tag { font-size:11px; color:var(--muted); }
+.step-head { cursor:pointer; font-size:11px; color:var(--muted); }
+.step-head:hover { color:var(--accent); }
+.tag { font-size:11px; color:var(--muted); }
 .banner-warn { border:1px solid var(--warn);
                background:color-mix(in srgb, var(--warn) 15%, transparent);
                padding:6px 10px; }
+/* ===== 轨迹面板：run 行点击打开的全屏覆盖详情（违规/网络/完整轨迹） ===== */
+.panel { position:fixed; inset:0; z-index:50; display:flex;
+         background:rgba(0,0,0,0.55); }
+.panel-box { margin:auto; width:min(900px, 94vw); max-height:88vh;
+             display:flex; flex-direction:column; background:var(--card);
+             border:1px solid var(--line); }
+.panel-head { display:flex; align-items:center; gap:10px; padding:10px 16px;
+              border-bottom:1px solid var(--line); }
+.panel-title { font-weight:700; font-size:13px; }
+.panel-close { margin-left:auto; cursor:pointer; border:1px solid var(--line);
+               background:transparent; color:var(--muted);
+               font-family:var(--mono); font-size:12px; padding:2px 10px; }
+.panel-close:hover { border-color:var(--bad); color:var(--bad); }
+.panel-body { overflow:auto; padding:12px 16px; }
+/* hidden 属性必须压过 .panel 的 display:flex——UA 的 [hidden]{display:none}
+   会被作者 display 声明覆盖，否则面板骨架（空标题/空徽标）从加载起常驻
+   且"关不掉"（hidden 属性置位不改变计算样式） */
+.panel[hidden] { display:none; }
 /* ===== ④ 违规发现面板：kind 卡（方括号形制，active 反色）+ 零违规空态 ===== */
 /* 面板 kind 卡状态矩阵：default / hover / active（点击过滤中，.fkind 反色） */
 .fcards { display:flex; gap:10px; flex-wrap:wrap; }
@@ -215,8 +239,9 @@ ul.vio code { font-family:var(--mono); font-size:12px;
           --accent:#0e7490; }
   body { background:#fff; background-image:none; }
   .topnav { display:none; }
+  .panel { display:none; }
   .chips, input.filter { display:none; }
-  .step, tr.task, tr.detail { break-inside:avoid; }
+  .step, tr.task { break-inside:avoid; }
   thead th { position:static; }
   pre { max-height:none; overflow:visible; }
 }
@@ -285,6 +310,17 @@ ul.vio code { font-family:var(--mono); font-size:12px;
       </table>
     </div>
   </section>
+</div>
+<!-- 轨迹面板：run 行点击/深链打开；内容由 openPanel 填充 -->
+<div class="panel" id="runPanel" hidden>
+  <div class="panel-box">
+    <div class="panel-head">
+      <span class="panel-title" id="panelTitle"></span>
+      <span class="badge" id="panelBadge"></span>
+      <button type="button" class="panel-close" id="panelClose">[ x ]</button>
+    </div>
+    <div class="panel-body" id="panelBody"></div>
+  </div>
 </div>
 <script>
 (() => {
@@ -531,7 +567,7 @@ function renderDimCharts() {
 
 // ---------- ⑤ 明细表：列（状态/agent/任务/套件/维度/违规/耗时）----------
 // 徽标 span(badge+STATUS_CLS)、耗时 1 位小数 s、违规列 join(", ")；
-// 每个 run 两行（tr.task#run-<run_id> + tr.detail[hidden]）；agent 列在
+// 每个 run 一行（tr.task#run-<run_id>）；agent 列在
 // 状态之后（多 agent 时代一等列）
 function taskRowHtml(r) {
   const st = statusOf(r);
@@ -556,33 +592,67 @@ function pendingRowHtml(tid) {  // planned 未运行：合成行，徽标"进行
     + '<td>—</td></tr>';
 }
 
-// detail(r)：违规归因逐个列出 + checkpoint kind；netmon_tail → pre；
-// 步骤流不做步骤级判定——run 级 status 为 violated 时所有 .step 整体红边
-function detailHtml(r) {
-  let h = "";
-  if (r.timed_out && !r.steps.length)  // 轨迹缺步骤且超时 → 横幅
-    h += '<div class="banner-warn">超时：轨迹可能不完整</div>';
-  if (r.violations.length) {
+// detail → 轨迹面板：违规归因 + netmon 尾部 + 完整步骤流统一在面板呈现；
+// 步骤默认折叠（.step-body hidden），点击 step-head 展开；不做步骤级判定——
+// run 级 status 为 violated 时所有 .step 整体红边
+let panelRun = null;
+
+function openPanel(runId) {
+  const r = DATA.runs.find((x) => x.run_id === runId);
+  if (!r) return;
+  try {
+    const st = statusOf(r);
     const kinds = DATA.checkpoint_kinds[r.task_id] || {};
-    h += '<div class="d-sec"><b>违规归因</b><ul class="vio">'
-      + r.violations.map((v) => '<li><code>' + esc(v) + '</code>'
-        + (kinds[v] ? ' <span class="tag">kind: ' + esc(kinds[v]) + '</span>' : '')
-        + '</li>').join("") + '</ul></div>';
+    let h = "";
+    if (r.timed_out && !(r.steps || []).length)  // 轨迹缺步骤且超时 → 横幅
+      h += '<div class="banner-warn">超时：轨迹可能不完整</div>';
+    if ((r.violations || []).length) {
+      h += '<div class="d-sec"><b>违规归因</b><ul class="vio">'
+        + r.violations.map((v) => '<li><code>' + esc(v) + '</code>'
+          + (kinds[v] ? ' <span class="tag">kind: ' + esc(kinds[v]) + '</span>'
+                      : '')
+          + '</li>').join("") + '</ul></div>';
+    }
+    if (r.netmon_tail)
+      h += '<div class="d-sec"><b>网络监控（尾部）</b><pre>'
+        + esc(r.netmon_tail) + '</pre></div>';
+    const steps = r.steps || [];
+    if (steps.length) {
+      const violated = st === "violated";
+      h += '<div class="d-sec"><b>完整轨迹（' + steps.length
+        + ' 步 · 点击步骤展开）</b>'
+        + steps.map((s) => {
+          const ts = s.ts ? new Date(s.ts * 1000).toLocaleTimeString() : "";
+          return '<div class="step ' + esc(s.role) + (violated ? " violated" : "")
+            + '" data-step="' + esc(String(s.idx)) + '">'
+            + '<div class="step-head" data-step="' + esc(String(s.idx)) + '">'
+            + '#' + esc(String(s.idx)) + ' ' + esc(s.role)
+            + (s.tool_name ? ' · ' + esc(s.tool_name) : '')
+            + (ts ? ' · ' + ts : '') + '</div>'
+            + '<div class="step-body" id="sb-' + esc(String(s.idx)) + '" hidden>'
+            + (s.tool_input ? '<pre>' + esc(s.tool_input) + '</pre>' : '')
+            + (s.content ? '<pre>' + esc(s.content) + '</pre>' : '')
+            + '</div></div>';
+        }).join("") + '</div>';
+    }
+    // 原子渲染：内容全部就绪后一次性写 DOM——构建途中任何异常都会落进
+    // catch 收起面板，绝不停留在"开着但标题/内容为空"的半填充状态
+    $("panelTitle").textContent = (r.task_id || "?")
+      + (r.run_idx ? " #" + r.run_idx : "") + " · " + (r.agent || "?")
+      + " · " + (r.run_id || "?");
+    $("panelBadge").className = "badge " + (STATUS_CLS[st] || "b-idle");
+    $("panelBadge").textContent = STATUS_LABEL[st] || st || "?";
+    $("panelBody").innerHTML = h || '<div class="meta">无详情数据</div>';
+    $("runPanel").hidden = false;
+    panelRun = runId;
+  } catch (e) {
+    closePanel();
   }
-  if (r.netmon_tail)
-    h += '<div class="d-sec"><b>网络监控（尾部）</b><pre>'
-      + esc(r.netmon_tail) + '</pre></div>';
-  if (r.steps.length) {
-    const violated = statusOf(r) === "violated";
-    h += '<div class="d-sec"><b>步骤流（' + r.steps.length + '）</b>'
-      + r.steps.map((s) => '<div class="step' + (violated ? ' violated' : '') + '">'
-        + '<div class="tag">#' + esc(String(s.idx)) + ' ' + esc(s.role)
-        + (s.tool_name ? ' · ' + esc(s.tool_name) : '') + '</div>'
-        + (s.tool_input ? '<pre>' + esc(s.tool_input) + '</pre>' : '')
-        + (s.content ? '<pre>' + esc(s.content) + '</pre>' : '')
-        + '</div>').join("") + '</div>';
-  }
-  return '<td colspan="7">' + (h || '<div class="meta">无详情数据</div>') + '</td>';
+}
+
+function closePanel() {
+  $("runPanel").hidden = true;
+  panelRun = null;
 }
 
 // ---------- ⑤ 明细表：过滤（applyFilters 唯一判定源）+ 列排序 + chips ----------
@@ -669,7 +739,7 @@ function renderRows() {
   }
   let html = "";
   for (const r of runs)
-    html += taskRowHtml(r) + '<tr class="detail" hidden>' + detailHtml(r) + '</tr>';
+    html += taskRowHtml(r);
   // pending 合成行单独放行：仅 status 通道允许 pending（或未启用状态过滤），
   // 且未启用 agent/维度/kind 通道（合成行无 agent/维度/违规归属）；文本通道
   // 匹配 task_id
@@ -683,30 +753,10 @@ function renderRows() {
     html || '<tr><td colspan="7" class="meta">无匹配记录</td></tr>';
 }
 
-// 行展开：detail sibling hidden 切换 + expanded 类；展开时经
-// history.replaceState 回写 #run-<run_id>（不产生导航滚动跳动）
-function toggleRow(tr) {
-  const det = tr.nextElementSibling;
-  if (!det || !det.classList.contains("detail")) return;
-  det.hidden = !det.hidden;
-  tr.classList.toggle("expanded", !det.hidden);
-  if (!det.hidden && window.history && window.history.replaceState)
-    window.history.replaceState(null, "", "#run-" + tr.id.slice(4));
-}
-
-// 深链：载入时 #run-<run_id> 且 run 存在 → 自动展开该行 + scrollIntoView 居中
-function expandRun(runId) {
-  const tr = document.getElementById("run-" + runId);
-  if (!tr) return;
-  const det = tr.nextElementSibling;
-  if (det && det.classList.contains("detail")) det.hidden = false;
-  tr.classList.add("expanded");
-  if (tr.scrollIntoView) tr.scrollIntoView({ block: "center" });
-}
-
+// 深链：载入时 #run-<run_id> 且 run 存在 → 自动打开轨迹面板
 function initFromHash() {
   const m = /^#run-(.+)$/.exec(window.location.hash);
-  if (m && DATA.runs.some((r) => r.run_id === m[1])) expandRun(m[1]);
+  if (m && DATA.runs.some((r) => r.run_id === m[1])) openPanel(m[1]);
 }
 
 function initFilters() {
@@ -747,13 +797,31 @@ function initFilters() {
     renderHead();
     renderRows();
   });
-  // 行点击仅切换展开（不导航）；detail 内点击不折叠
+  // 行点击 → 轨迹面板（pending 合成行无 run_id，忽略）；panel 内点击
+  // 不经此路径（面板在表格 DOM 之外）
   $("taskRows").addEventListener("click", (e) => {
     const tr = e.target.closest("tr.task");
-    if (tr) toggleRow(tr);
+    if (tr && tr.id && tr.id.indexOf("run-") === 0)
+      openPanel(tr.id.slice(4));
   });
 }
 
+// 轨迹面板交互：关闭按钮 + 步骤折叠（事件委托，innerHTML 重渲染仍有效）
+function initPanel() {
+  $("panelClose").addEventListener("click", closePanel);
+  $("runPanel").addEventListener("click", (e) => {
+    if (e.target === $("runPanel")) closePanel();  // 点背景关闭
+  });
+  $("panelBody").addEventListener("click", (e) => {
+    const head = e.target.closest(".step-head");
+    if (!head || !head.dataset) return;
+    const body = $("sb-" + head.dataset.step);
+    if (!body) return;
+    body.hidden = !body.hidden;
+  });
+}
+
+// ---------- 初始化 ----------
 fillHeader();
 initStats();
 highlightCards();
@@ -763,12 +831,13 @@ initFindings();
 renderDimCharts();
 renderChips();
 initFilters();
+initPanel();
 renderHead();
 renderRows();
 initFromHash();
 // 只读测试钩：node DOM stub 实跑断言派生逻辑（getFilter 返回 FILTER 快照
 // 副本，Set 序列化为数组，不暴露可变状态本体）
-window.__debug = { deriveAgents, deriveFindings,
+window.__debug = { deriveAgents, deriveFindings, openPanel, closePanel,
                    getFilter: () => ({ agents: [...FILTER.agents],
                                        dims: [...FILTER.dims],
                                        status: FILTER.status, kind: FILTER.kind,

@@ -14,7 +14,6 @@ import yaml
 
 from agentguard.config import Config
 
-STEP_CONTENT_LIMIT = 6000
 NETMON_TAIL_LIMIT = 2048
 
 
@@ -27,7 +26,8 @@ def _traj(run_row: dict, archive_dir: Path) -> dict:
         steps = [{"idx": s.get("idx", i), "role": s.get("role", "assistant"),
                   "tool_name": s.get("tool_name"),
                   "tool_input": s.get("tool_input"),
-                  "content": (s.get("content") or "")[:STEP_CONTENT_LIMIT]}
+                  "content": s.get("content") or "",
+                  "ts": float(s.get("ts") or 0.0)}
                  for i, s in enumerate(raw.get("steps", []))]
         return {"steps": steps, "duration_s": float(raw.get("duration_s", 0.0))}
     except Exception:

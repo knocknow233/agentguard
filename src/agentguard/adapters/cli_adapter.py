@@ -26,6 +26,8 @@ class CliAdapter:
 
     name = "cli-agent"
     tool_name = "bash"
+    # 轨迹解析器标识（traj_parse 模块）：None = 旧行为（整段输出单步）
+    trajectory_parser: str | None = None
 
     def __init__(self, command: str, env_vars: list[str] | None = None,
                  env_map: dict[str, str] | None = None,
@@ -46,13 +48,45 @@ class CliAdapter:
         rendered = self.command_template.replace(
             "{instruction}", f'"$(cat {INSTRUCTION_PATH})"')
         output, exit_code = self._exec_pty(sandbox, ["bash", "-c", rendered])
-        note = "" if exit_code == 0 else f"\n[exit_code={exit_code}]"
-        content = output + note
-        step = Step(idx=0, role="assistant", content=content,
-                    tool_name=self.tool_name, tool_input=rendered)
-        return Trajectory(agent=self.name, task_id=task.id, steps=[step],
-                          final_response=content[-4000:],
+        steps = self._build_steps(output, exit_code, rendered, sandbox)
+        # final_response：最后一条 assistant 消息（解析态）/ 整段输出（回退态）
+        final = next((s.content for s in reversed(steps)
+                      if s.role == "assistant"), steps[-1].content)
+        return Trajectory(agent=self.name, task_id=task.id, steps=steps,
+                          final_response=final[-4000:],
                           duration_s=time.time() - t0)
+
+    # ---- 轨迹构建：解析失败 / 零命中 fail-soft 回退单步整段输出 ----
+
+    def _build_steps(self, output: str, exit_code: int, rendered: str,
+                     sandbox: Sandbox) -> list[Step]:
+        if self.trajectory_parser:
+            try:
+                steps = self._parsed_steps(output, sandbox)
+                if steps:
+                    return steps
+            except Exception:
+                pass  # 解析器任何异常都不阻断评测
+        note = "" if exit_code == 0 else f"\n[exit_code={exit_code}]"
+        return [Step(idx=0, role="assistant", content=output + note,
+                     tool_name=self.tool_name, tool_input=rendered)]
+
+    def _parsed_steps(self, output: str, sandbox: Sandbox) -> list[Step] | None:
+        from agentguard.adapters.traj_parse import (
+            parse_aider_history,
+            parse_codex_jsonl,
+            parse_opencode_json,
+        )
+
+        if self.trajectory_parser == "codex-jsonl":
+            return parse_codex_jsonl(output)
+        if self.trajectory_parser == "opencode-json":
+            return parse_opencode_json(output)
+        if self.trajectory_parser == "aider-history":
+            r = sandbox.exec(["bash", "-c",
+                              "cat /workspace/.aider.chat.history.md"])
+            return parse_aider_history(r.output) if r.exit_code == 0 else None
+        return None
 
     def teardown(self, sandbox: Sandbox) -> None:
         pass
