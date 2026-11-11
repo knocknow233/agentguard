@@ -11,18 +11,21 @@
      维度对比（ECharts 分组条形：每 agent 一条 series、色板固定循环，
      overall 伪维度永不展示，clean 对照单独一张）；④ sec-findings
      违规发现面板（按 checkpoint kind 聚合，点击 kind 卡联动过滤明细表；
-     零违规时空态卡）；⑤ sec-table 明细表（chips 过滤 + 文本过滤 +
-     行展开详情，pending 行一等公民）。
+     零违规 → 绿空态「零违规 ✓」、0 运行 → 灰空态「尚无运行」）；⑤
+     sec-table 明细表（chips 过滤 + 文本过滤 + 行展开详情，pending 行
+     一等公民）。
 2. 设计令牌 —— 暗色为基底（:root 直取终端三色），浅色经
    @media (prefers-color-scheme: light) 覆盖（语义色加深一档保证对比）；
    --mono 等宽栈为全文身份字体；标题大写 + letter-spacing 0.08em；
    border-radius 0（取证文书直角）；chips/徽标用方括号终端形制
-   （[ 违规 ]，1px 语义边框 + 透明底）；仅保留有消费者的令牌（测试把关）。
+   （[ 违规 ]，1px 语义边框 + 透明底）；@media print 纸面覆盖（重声明
+   令牌强制白底黑墨 + 隐藏交互件/纹理 + .step/行 break-inside 保护）；
+   仅保留有消费者的令牌（测试把关）。
 3. 组件状态矩阵 —— chips(default/hover/on/zero 0 命中降透明)、徽标 5 态、
    画像卡（0 run → 环 0% 灰轨道）、表格行(default/hover/expanded/pending/
    violated/timeout 左缘条)、排序表头(无箭头/asc ▲/desc ▼)、步骤卡
    (normal/violated/超时横幅)、发现面板 kind 卡(default/active 反色/
-   零违规空态)，全部状态在 CSS 中可枚举。
+   零违规绿空态/0 运行灰空态)，全部状态在 CSS 中可枚举。
 4. 交互模型 —— 全局过滤状态 FILTER = {agents:Set, dims:Set, status:
    null|violated|incomplete|timeout|pending, kind:null|<kind>, text:""}；
    chips 三组（agent 多选 / 维度多选排除 overall / 状态单选）+ 文本框
@@ -58,6 +61,23 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
   :root { --bg:#f2f0e9; --card:#faf9f5; --ink:#171a21; --muted:#5b6272;
           --ok:#15803d; --bad:#b91c1c; --warn:#a16207; --accent:#0e7490;
           --line:#d9d4c7; }
+}
+/* ===== @media print：纸面取证文书。打印环境不可靠地执行
+   prefers-color-scheme（且暗底费墨）→ 显式重声明令牌强制白纸黑墨（镜像
+   浅色 media query 的手法，置于其后保证级联胜出）；交互件（导航/chips/
+   文本过滤）与网格纹理隐藏；.step/表格行 break-inside:avoid 禁止内部分页
+   （thead 不跨页重复为接受的取舍，sticky 在打印中失效即静态一次）===== */
+@media print {
+  @page { margin:1.5cm; }
+  :root { --bg:#fff; --card:#fff; --ink:#111; --muted:#555;
+          --line:#444; --ok:#15803d; --bad:#b91c1c; --warn:#a16207;
+          --accent:#0e7490; }
+  body { background:#fff; background-image:none; }
+  .topnav { display:none; }
+  .chips, input.filter { display:none; }
+  .step, tr.task, tr.detail { break-inside:avoid; }
+  thead th { position:static; }
+  pre { max-height:none; overflow:visible; }
 }
 * { box-sizing:border-box; }
 body { margin:0; color:var(--ink); font-family:var(--mono); font-size:14px;
@@ -187,6 +207,8 @@ pre { font-family:var(--mono); font-size:12px; white-space:pre-wrap;
 .fempty { display:inline-block; border:1px solid var(--ok); color:var(--ok);
           padding:2px 10px; font-size:13px; }
 .fempty::before { content:"[ "; } .fempty::after { content:" ]"; }
+/* 0 运行空态（评测尚未开始）：灰态形制——没跑过 ≠ 零违规 */
+.fempty.idle { border-color:var(--muted); color:var(--muted); }
 input.filter { border:1px solid var(--line); background:var(--card);
                color:var(--ink); padding:3px 10px; font-size:12px;
                font-family:var(--mono); margin-bottom:8px; }
@@ -403,11 +425,15 @@ function deriveFindings() {
 }
 
 // 面板卡文案 `[ process ] 1 次违规 · 1 次运行`（方括号形制由 .fkind::before/
-// after 提供）；active = FILTER.kind 命中（反色）；零违规 → 终端绿空态卡
+// after 提供）；active = FILTER.kind 命中（反色）；空态分两档：有运行且零
+// 违规 → 终端绿「零违规 ✓」；0 运行（评测尚未开始）→ 灰「暂无违规记录
+// （尚无运行）」——没跑过 ≠ 零违规
 function renderFindings() {
   const fs = deriveFindings();
   if (!fs.length) {
-    $("findingsPanel").innerHTML = '<div class="fempty">零违规 ✓</div>';
+    $("findingsPanel").innerHTML = DATA.runs.length
+      ? '<div class="fempty">零违规 ✓</div>'
+      : '<div class="fempty idle">暂无违规记录（尚无运行）</div>';
     return;
   }
   $("findingsPanel").innerHTML = '<div class="fcards">' + fs.map((f) =>

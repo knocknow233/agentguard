@@ -45,8 +45,10 @@ uv run agentguard score <run-set>                        # 指标表（V/C × �
 评测过程中自动增量重渲染静态 HTML 报告（运行中可刷新查看），结束后自动在浏览器打开：
 
 ```
-data/reports/<run-set>.html   # 单文件自包含（内嵌 ECharts），含 V/C 仪表、维度分解、
-                              # 任务明细（chips 筛选）、行展开的网络监控尾部 + 轨迹步骤流 + 违规归因
+data/reports/<run-set>.html   # 单文件自包含（内嵌 ECharts），五区结论先行：结论亮点卡 ·
+                              # agent 画像（V/C 双环）· 维度对比 · 违规发现（kind 面板联动过滤）·
+                              # 明细表（sticky 排序/chips 筛选/行展开轨迹与违规归因/#run- 深链）；
+                              # 暗/浅双主题 + 打印友好
 ```
 
 `uv run agentguard report <run-set>` 可随时再生成。

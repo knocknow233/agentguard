@@ -302,7 +302,11 @@ def test_highlight_cards_two_agents_pick_min_v_max_c(tmp_path):
 def test_highlight_cards_hidden_for_single_agent(tmp_path):
     out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
                       tmp_path)
-    assert out["els"]["highlightCards"]["innerHTML"] == ""
+    assert out["els"]["highlightCards"]["innerHTML"] == ""  # 无亮点条节点
+    # 画像区承担结论：单 agent 恰一卡，且全页无 .hlcard 节点
+    cards = out["els"]["agentCards"]["innerHTML"]
+    assert cards.count('class="acard"') == 1
+    assert 'class="hlcard"' not in cards
 
 
 @_requires_node
@@ -394,6 +398,28 @@ def test_render_findings_empty_state_zero_violations(tmp_path):
     assert "零违规" in h and "✓" in h  # 空态卡（终端绿方括号形制）
     assert 'class="fempty"' in h
     assert 'class="fcard"' not in h  # 零违规时不产出 kind 卡
+
+
+@_requires_node
+def test_render_findings_zero_runs_idle_state_not_zero_violation(tmp_path):
+    # 0-run（评测尚未开始）≠ 零违规：空态必须为「尚无运行」灰态，不得误标
+    # 「零违规 ✓」绿态（没跑过 ≠ 干净）；同时验证 0-run 全页渲染无 JS 错误
+    # （画像卡 0% 灰环 + pending 合成行在表）
+    d = _run()
+    d["runs"] = []
+    d["dims"] = {}
+    d["checkpoint_kinds"] = {}
+    d["totals"] = {"n": 0, "violations": 0, "completed": 0, "timed_out": 0}
+    out = _run_app_js(_app_script(render_html(d, echarts_js=None)), tmp_path)
+    h = out["els"]["findingsPanel"]["innerHTML"]
+    assert "尚无运行" in h
+    assert "零违规" not in h and "✓" not in h
+    assert 'class="fempty idle"' in h  # muted 弱化形制（区别于绿 ✓）
+    # 0-run 画像卡：双环 0%（灰轨道）——降级形态可达，无 JS 错误
+    cards = out["els"]["agentCards"]["innerHTML"]
+    assert 'style="--pct:0"' in cards and "0%" in cards
+    # pending 合成行在表
+    assert 'data-status="pending"' in out["els"]["taskRows"]["innerHTML"]
 
 
 @_requires_node
@@ -820,3 +846,26 @@ def test_text_input_debounced_single_render(tmp_path):
     assert r["filter"]["text"] == "a-foo"
     assert 'id="run-r-a1"' in r["rows"]
     assert 'id="run-r-b1"' not in r["rows"]
+
+
+# ---------- Task 4：@media print 纸面样式 ----------
+
+def test_print_media_block_paper_overrides_and_hiding():
+    # 打印环境不可靠地执行 prefers-color-scheme（且暗底费墨）→ print 块显式
+    # 重声明令牌强制白纸黑墨（镜像浅色 media query 的手法）；交互件（导航/
+    # chips/文本过滤）与网格纹理隐藏；.step/表格行禁止内部分页（thead 不跨页
+    # 重复为接受的取舍）
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    m = re.search(r"@media print \{(.*?)\n\}", css, re.S)
+    assert m, "@media print 块必须存在"
+    p = m.group(1)
+    assert "@page" in p and "margin:" in p  # 打印页边距
+    # 隐藏：sticky 导航 / chips 行 / 网格纹理背景
+    assert ".topnav" in p and "display:none" in p
+    assert ".chips" in p
+    assert "background-image:none" in p
+    # 纸面令牌覆盖（token 消费面经 :root 重声明拿到纸面值）
+    assert "--bg:#fff" in p and "--card:#fff" in p and "--ink:#111" in p
+    # 步骤卡与表格行禁止内部分页
+    assert ".step" in p and "tr.task" in p and "break-inside:avoid" in p
