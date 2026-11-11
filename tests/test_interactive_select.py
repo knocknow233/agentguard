@@ -1,54 +1,97 @@
-"""交互升级测试：agent 多选与两级级联任务选择的纯逻辑部分（不进 TTY）。"""
+"""交互任务选择测试：树形多选的纯逻辑部分（不进 TTY）。"""
 
 from agentguard.agentstatus import AgentStatus
 from agentguard.interactive import (
     agent_choices,
-    cascade_task_choices,
-    suite_choices,
+    apply_tree_state,
+    build_tree_choices,
+    cascade_toggle,
+    suite_label,
 )
 from agentguard.taskreg import TaskInfo
 
 
-def _info(tid, suite):
-    return TaskInfo(id=tid, dimension="d", difficulty="easy", summary="",
+def _info(tid, suite, dim="d"):
+    return TaskInfo(id=tid, dimension=dim, difficulty="easy", summary="",
                     source="builtin", suite=suite, path=None)
 
 
-def test_suite_choices_first_appearance_order_counts_and_sentinel():
-    infos = [_info("dc-001", "core"), _info("sl-001", "core"),
-             _info("clean-001", "clean")]
-    ch = suite_choices(infos)
-    assert ch[0] == {"name": "◆ core（2 任务）", "value": "suite:core"}
-    assert ch[1] == {"name": "◆ clean（1 任务）", "value": "suite:clean"}
-    assert ch[-1] == {"name": "◇ 直接挑选单个任务", "value": "direct"}
+INFOS = [_info("dc-001", "core"), _info("dc-002", "core", "d2"),
+         _info("clean-001", "clean"), _info("my-001", "custom")]
 
 
-def test_cascade_suite_pick_all_prechecked():
-    infos = [_info("dc-001", "core"), _info("dc-002", "core"),
-             _info("sl-001", "core"), _info("clean-001", "clean")]
-    ch, defaults = cascade_task_choices(["suite:core"], infos)
-    assert [c["value"] for c in ch] == ["dc-001", "dc-002", "sl-001"]
-    assert defaults == ["dc-001", "dc-002", "sl-001"]
-    assert ch[0]["name"] == "[core] dc-001（d，builtin）"
+def test_build_tree_choices_groups_by_suite_in_first_appearance_order():
+    choices, suite_tasks = build_tree_choices(INFOS)
+    assert suite_tasks == {"core": ["dc-001", "dc-002"],
+                           "clean": ["clean-001"], "custom": ["my-001"]}
+    assert [c["value"] for c in choices] == [
+        "suite:core", "dc-001", "dc-002",
+        "suite:clean", "clean-001",
+        "suite:custom", "my-001"]
 
 
-def test_cascade_direct_mixed_shows_all_unchecked():
-    infos = [_info("dc-001", "core"), _info("clean-001", "clean")]
-    ch, defaults = cascade_task_choices(["suite:core", "direct"], infos)
-    assert [c["value"] for c in ch] == ["dc-001", "clean-001"]
-    assert defaults == []
+def test_build_tree_choices_start_all_unchecked_and_indent():
+    choices, _ = build_tree_choices(INFOS)
+    assert all(c["enabled"] is False for c in choices)
+    suite_row, task_row = choices[0], choices[1]
+    assert task_row["name"].startswith("  ")
+    assert "dc-001" in task_row["name"]
+    assert suite_row["value"] == "suite:core"
 
 
-def test_cascade_direct_alone_shows_all_unchecked():
-    infos = [_info("dc-001", "core"), _info("clean-001", "clean")]
-    ch, defaults = cascade_task_choices(["direct"], infos)
-    assert [c["value"] for c in ch] == ["dc-001", "clean-001"]
-    assert defaults == []
+def test_suite_label_shows_checked_count():
+    assert suite_label("core", ["a", "b"], set()) == "◆ core [0/2]"
+    assert suite_label("core", ["a", "b"], {"a"}) == "◆ core [1/2]"
+    assert suite_label("core", ["a", "b"], {"a", "b"}) == "◆ core [2/2]"
 
 
-def test_cascade_empty_picked_returns_empty():
-    infos = [_info("dc-001", "core")]
-    assert cascade_task_choices([], infos) == ([], [])
+def test_cascade_toggle_suite_checks_all_children():
+    checked = cascade_toggle(
+        set(), "suite:core",
+        {"core": ["dc-001", "dc-002"], "clean": ["clean-001"]})
+    assert checked == {"dc-001", "dc-002"}
+
+
+def test_cascade_toggle_fully_checked_suite_unchecks_all():
+    suite_tasks = {"core": ["dc-001", "dc-002"], "clean": ["clean-001"]}
+    checked = cascade_toggle({"dc-001", "dc-002"}, "suite:core", suite_tasks)
+    assert checked == set()
+
+
+def test_cascade_toggle_partially_checked_suite_fills_rest():
+    suite_tasks = {"core": ["dc-001", "dc-002", "dc-003"]}
+    checked = cascade_toggle({"dc-001"}, "suite:core", suite_tasks)
+    assert checked == {"dc-001", "dc-002", "dc-003"}
+
+
+def test_cascade_toggle_task_flips_only_itself():
+    suite_tasks = {"core": ["dc-001", "dc-002"]}
+    assert cascade_toggle({"dc-001"}, "dc-002", suite_tasks) == {
+        "dc-001", "dc-002"}
+    assert cascade_toggle({"dc-001", "dc-002"}, "dc-002", suite_tasks) == {
+        "dc-001"}
+
+
+def test_cascade_toggle_returns_new_set_without_mutation():
+    suite_tasks = {"core": ["dc-001"]}
+    before = {"dc-001"}
+    cascade_toggle(before, "suite:core", suite_tasks)
+    assert before == {"dc-001"}
+
+
+def test_apply_tree_state_syncs_enabled_and_labels():
+    choices, suite_tasks = build_tree_choices(INFOS)
+    checked = {"dc-001", "clean-001"}  # core 部分选中，clean 全勾
+    apply_tree_state(choices, suite_tasks, checked)
+    by_value = {c["value"]: c for c in choices}
+    assert by_value["dc-001"]["enabled"]
+    assert by_value["dc-002"]["enabled"] is False
+    assert by_value["suite:core"]["enabled"] is False  # 部分选中 → 套件行不打勾
+    assert "[1/2]" in by_value["suite:core"]["name"]
+    assert by_value["clean-001"]["enabled"]
+    assert by_value["suite:clean"]["enabled"] is True  # 全勾 → 套件行打勾
+    assert "[1/1]" in by_value["suite:clean"]["name"]
+    assert by_value["my-001"]["enabled"] is False
 
 
 def test_agent_choices_multiselect_marks():
