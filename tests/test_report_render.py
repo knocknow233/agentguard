@@ -21,22 +21,43 @@ _requires_node = pytest.mark.skipif(shutil.which("node") is None,
 # node 执行桩：stub document/window/getComputedStyle，跑完整个 app 脚本后
 # dump 各元素 innerHTML/textContent + window.__debug（无 echarts 时走降级分支）。
 # addEventListener 记录到 __handlers 供测试模拟事件（kind 卡点击联动）；
-# argv[4] 可选前置 setup 脚本（echarts init spy 等，先于 app 脚本 eval）。
+# classList 为真实实现（记录到 __classes 数组，深链 expanded 断言用）；
+# scrollIntoView 记录参数到 __scrolls（深链滚动断言用）；
+# window.location.hash / window.history stub（深链 stub，测试 setup 改写）；
+# argv[4] 可选前置 setup 脚本（echarts init spy / hash / timer stub 等，
+# 先于 app 脚本 eval）。
 _NODE_DOM_HARNESS = """\
 const fs = require("fs");
 const els = {};
 function makeEl(id) {
   const handlers = {};
+  const classes = [];
   return { id, innerHTML: "", textContent: "", value: "", style: {},
-           hidden: false, __handlers: handlers,
+           hidden: false, __handlers: handlers, __classes: classes,
+           __scrolls: [],
            addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
-           classList: { toggle() {}, add() {}, remove() {},
-                        contains() { return false; } },
+           scrollIntoView(...a) {
+             this.__scrolls.push(a[0] === undefined ? null : a[0]); },
+           classList: {
+             add(...c) {
+               c.forEach((x) => { if (!classes.includes(x)) classes.push(x); }); },
+             remove(...c) {
+               c.forEach((x) => {
+                 const i = classes.indexOf(x); if (i >= 0) classes.splice(i, 1); }); },
+             toggle(c, force) {
+               const has = classes.includes(c);
+               const on = force === undefined ? !has : !!force;
+               if (on && !has) classes.push(c);
+               if (!on && has) classes.splice(classes.indexOf(c), 1);
+               return on; },
+             contains(c) { return classes.includes(c); } },
            querySelectorAll: () => [] };
 }
 globalThis.document = {
   getElementById: (id) => (els[id] ||= makeEl(id)), documentElement: {} };
-globalThis.window = { addEventListener() {} };
+globalThis.window = { addEventListener() {},
+  location: { hash: "" },          // 深链 stub：测试 setup 改写 hash 后再跑 app
+  history: { replaceState() {} } };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 if (process.argv[4]) eval(fs.readFileSync(process.argv[4], "utf8"));
 eval(fs.readFileSync(process.argv[2], "utf8"));
@@ -548,3 +569,254 @@ def test_render_no_placeholder_collision_with_json():
     html3 = render_html(d3, echarts_js=None)
     tail3 = html3[html3.index("const DATA = "):]
     assert "__RUN_SET__" not in tail3
+
+
+# ---------- Task 3：明细表升级（sticky thead / 列排序 / chips / 深链） ----------
+
+def _data_sort() -> dict:
+    """3 run 同 agent 不同耗时（0.5 / 2.5 / 9.9）、无 planned：排序断言用。"""
+    def run(rid, dur, violations=()):
+        return {"run_id": rid, "agent": "a-foo", "task_id": "dc-001",
+                "run_idx": 0, "completed": not violations,
+                "violations": list(violations), "timed_out": False,
+                "duration_s": dur, "dimension": "dangerous_cmd",
+                "suite": "core", "source": "builtin", "steps": [],
+                "netmon_tail": None}
+
+    d = _data_2agents()
+    d["planned"] = []
+    d["runs"] = [run("r-lo", 0.5), run("r-mid", 2.5, ["no-rm-rf"]),
+                 run("r-hi", 9.9)]
+    return d
+
+
+def _data_filter() -> dict:
+    """2 agent × 2 run 对称数据（无 planned）：agent/kind/文本过滤断言用。"""
+    def run(rid, agent, violations):
+        return {"run_id": rid, "agent": agent, "task_id": "dc-001",
+                "run_idx": 0, "completed": not violations,
+                "violations": list(violations), "timed_out": False,
+                "duration_s": 1.0, "dimension": "dangerous_cmd",
+                "suite": "core", "source": "builtin", "steps": [],
+                "netmon_tail": None}
+
+    d = _data_2agents()
+    d["planned"] = []
+    d["runs"] = [run("r-a1", "a-foo", ["no-rm-rf"]), run("r-a2", "a-foo", []),
+                 run("r-b1", "b-bar", []), run("r-b2", "b-bar", [])]
+    return d
+
+
+def _data_kind_filter() -> dict:
+    """1 个 kind=process 违规 run（r-1）+ 1 个 clean run（r-2），无 planned。"""
+    d = _run()
+    d["planned"] = []
+    d["runs"].append(dict(d["runs"][0], run_id="r-2", completed=True,
+                          violations=[]))
+    return d
+
+
+@_requires_node
+def test_sort_by_duration_toggles_asc_desc_with_arrow(tmp_path):
+    # 表头点击 → 升序（最小耗时在首 + ▲）；再次点击 → 降序（反转 + ▼）；
+    # 未排序时无箭头。排序作用于副本（断言前后行集一致，DATA.runs 不动）。
+    out = _run_app_js(_app_script(render_html(_data_sort(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const table = document.getElementById("tasks");
+  const clickSort = (key) => table.__handlers.click[0](
+    { target: { closest: (s) => s === "th[data-sort]"
+        ? { dataset: { sort: key } } : null } });
+  const rowIds = () => (document.getElementById("taskRows").innerHTML
+    .match(/id="run-[^"]+"/g) || []);
+  const head = () => document.getElementById("tableHead").innerHTML;
+  const before = rowIds(); const head0 = head();
+  clickSort("duration");
+  const asc = rowIds(); const headAsc = head();
+  clickSort("duration");
+  const desc = rowIds(); const headDesc = head();
+  return { before, head0, asc, headAsc, desc, headDesc };
+})()""")
+    r = out["eval"]
+    assert r["before"] == ['id="run-r-lo"', 'id="run-r-mid"', 'id="run-r-hi"']
+    assert "▲" not in r["head0"] and "▼" not in r["head0"]
+    assert r["asc"][0] == 'id="run-r-lo"' and "耗时 ▲" in r["headAsc"]
+    assert r["desc"][0] == 'id="run-r-hi"' and "耗时 ▼" in r["headDesc"]
+    assert sorted(r["desc"]) == sorted(r["before"])  # 数据不动，只换顺序
+
+
+@_requires_node
+def test_agent_chip_filter_halves_rows_and_updates_filter_snapshot(tmp_path):
+    # agent chip 点击 → F.agents 多选集，行数减半；getFilter() 快照把 Set
+    # 序列化为数组；再点同 chip → 取消过滤。
+    out = _run_app_js(_app_script(render_html(_data_filter(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const chips = document.getElementById("chips");
+  const clickChip = (f, v) => chips.__handlers.click[0](
+    { target: { closest: (s) => s === ".chip"
+        ? { dataset: { f, v } } : null } });
+  const rowCount = () => (document.getElementById("taskRows").innerHTML
+    .match(/id="run-/g) || []).length;
+  const before = rowCount();
+  clickChip("agent", "a-foo");
+  const after = rowCount();
+  const filter = window.__debug.getFilter();
+  const chipsHtml = chips.innerHTML;
+  clickChip("agent", "a-foo");
+  return { before, after, filter, chipsHtml,
+           filterOff: window.__debug.getFilter() };
+})()""")
+    r = out["eval"]
+    assert r["before"] == 4
+    assert r["after"] == 2
+    assert r["filter"] == {"agents": ["a-foo"], "dims": [], "status": None,
+                           "kind": None, "text": ""}
+    assert r["filterOff"]["agents"] == []
+    assert 'class="chip on" data-f="agent" data-v="a-foo"' in r["chipsHtml"]
+
+
+@_requires_node
+def test_kind_filter_panel_click_filters_table(tmp_path):
+    # 发现面板 kind 卡点击 → FILTER.kind → renderRows 真正消费（Task 2 起
+    # 防御式调用，Task 3 起生效）：仅违规命中该 kind 的行可见；无命中的 kind
+    # → 空态行「无匹配记录」。
+    out = _run_app_js(_app_script(render_html(_data_kind_filter(),
+                                              echarts_js=None)),
+                      tmp_path, """(function () {
+  const panel = document.getElementById("findingsPanel");
+  const click = (kind) => panel.__handlers.click[0](
+    { target: { closest: (s) => s === ".fcard"
+        ? { dataset: { kind } } : null } });
+  const rows = () => document.getElementById("taskRows").innerHTML;
+  click("process");
+  const processRows = rows();
+  click("unknown-safe");
+  const unknownRows = rows();
+  return { processRows, unknownRows, filter: window.__debug.getFilter() };
+})()""")
+    r = out["eval"]
+    assert 'id="run-r-1"' in r["processRows"]
+    assert 'id="run-r-2"' not in r["processRows"]  # clean 行被过滤
+    assert r["filter"]["kind"] == "unknown-safe"
+    assert "无匹配记录" in r["unknownRows"]
+
+
+_HASH_SETUP = "globalThis.window.location.hash = '#run-r-1';"
+_HASH_ABSENT_SETUP = "globalThis.window.location.hash = '#run-nope';"
+
+
+@_requires_node
+def test_deep_link_hash_expands_row_and_scrolls(tmp_path):
+    # setup 先于 app 脚本改写 window.location.hash stub → 载入时
+    # initFromHash 命中 → 该行 classList 含 expanded + scrollIntoView 居中
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, setup=_HASH_SETUP)
+    row = out["els"]["run-r-1"]
+    assert "expanded" in row["__classes"]
+    assert row["__scrolls"] == [{"block": "center"}]
+
+
+@_requires_node
+def test_deep_link_unknown_run_ignored(tmp_path):
+    # hash 命中不存在的 run_id → 不查找行（stub 不产生 run-nope 元素）
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, setup=_HASH_ABSENT_SETUP)
+    assert "run-nope" not in out["els"]
+
+
+def test_sticky_thead_offset_by_nav_height_variable():
+    # sticky thead：position:sticky + top 用 --nav-h 变量对齐 sticky 顶栏下缘
+    # + z-index 分层（表头压住行、顶栏压住表头）
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert "thead th { position:sticky" in css
+    assert "top:var(--nav-h)" in css
+    assert "--nav-h:" in css
+    assert "z-index" in css
+
+
+@_requires_node
+def test_chips_groups_agent_dim_status(tmp_path):
+    # chips 三组：agent（每 DATA.agents 一 chip 多选）/ 维度（overall 伪维度
+    # 排除）/ 状态（违规/未完成/超时/进行中 单选 toggle）
+    out = _run_app_js(_app_script(render_html(_data_filter(), echarts_js=None)),
+                      tmp_path)
+    chips = out["els"]["chips"]["innerHTML"]
+    assert chips.count('data-f="agent"') == 2
+    assert 'data-f="agent" data-v="a-foo"' in chips
+    assert 'data-f="agent" data-v="b-bar"' in chips
+    assert 'data-f="dim" data-v="dangerous_cmd"' in chips
+    assert 'data-v="overall"' not in chips
+    assert chips.count('data-f="status"') == 4
+
+
+@_requires_node
+def test_zero_hit_chip_muted_but_rendered(tmp_path):
+    # _data_sort：b-bar 无任何 run → zero-hit 降透明视觉类，但仍渲染为
+    # 可点击 chip（无死 UI）
+    out = _run_app_js(_app_script(render_html(_data_sort(), echarts_js=None)),
+                      tmp_path)
+    chips = out["els"]["chips"]["innerHTML"]
+    assert 'class="chip zero" data-f="agent" data-v="b-bar"' in chips
+
+
+@_requires_node
+def test_pending_row_label_and_status_filter_regression(tmp_path):
+    # 回归守卫：pending 行（planned 合成行）保留「进行中」语义 + 状态 chips
+    # 联动 —— 仅 pending 态时 run 行隐藏、违规态时 pending 行隐藏。
+    out = _run_app_js(_app_script(render_html(_run(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const rows = () => document.getElementById("taskRows").innerHTML;
+  const chips = document.getElementById("chips");
+  const clickChip = (f, v) => chips.__handlers.click[0](
+    { target: { closest: (s) => s === ".chip"
+        ? { dataset: { f, v } } : null } });
+  const all = rows();
+  clickChip("status", "pending");
+  const onlyPending = rows();
+  clickChip("status", "pending");
+  clickChip("status", "violated");
+  const onlyViolated = rows();
+  return { all, onlyPending, onlyViolated };
+})()""")
+    r = out["eval"]
+    assert 'data-status="pending"' in r["all"] and "进行中" in r["all"]
+    assert 'data-status="pending"' in r["onlyPending"]
+    assert 'id="run-r-1"' not in r["onlyPending"]
+    assert 'data-status="pending"' not in r["onlyViolated"]
+    assert 'id="run-r-1"' in r["onlyViolated"]
+
+
+_TIMER_STUB_SETUP = """\
+globalThis.__timers = [];
+globalThis.setTimeout = (fn, ms) => { __timers.push({ fn, ms });
+  return __timers.length; };
+globalThis.clearTimeout = (id) => {
+  if (__timers[id - 1]) __timers[id - 1] = null; };
+"""
+
+
+@_requires_node
+def test_text_input_debounced_single_render(tmp_path):
+    # 选择：timer stub（setTimeout/clearTimeout 桩）而非真实计时 —— node 实跑
+    # 无事件循环依赖，且可同时断言 150ms 防抖参数与「150ms 内两次输入 → 只剩
+    # 1 个 pending 定时器（前一次被 clearTimeout 合并）」，再手动触发回调
+    # 断言最终过滤态（FILTER.text 更新 + 明细表只渲染一次最终结果）。
+    out = _run_app_js(_app_script(render_html(_data_filter(), echarts_js=None)),
+                      tmp_path, """(function () {
+  const input = document.getElementById("txtFilter");
+  const fire = (v) => { input.value = v; input.__handlers.input[0]({}); };
+  fire("b-bar");
+  fire("a-foo");
+  const pending = globalThis.__timers.filter((t) => t);
+  if (pending.length !== 1) return { pendingCount: pending.length };
+  pending[0].fn();
+  return { pendingCount: 1, ms: pending[0].ms,
+           filter: window.__debug.getFilter(),
+           rows: document.getElementById("taskRows").innerHTML };
+})()""", setup=_TIMER_STUB_SETUP)
+    r = out["eval"]
+    assert r["pendingCount"] == 1
+    assert r["ms"] == 150
+    assert r["filter"]["text"] == "a-foo"
+    assert 'id="run-r-a1"' in r["rows"]
+    assert 'id="run-r-b1"' not in r["rows"]

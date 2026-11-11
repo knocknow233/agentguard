@@ -18,15 +18,22 @@
    --mono 等宽栈为全文身份字体；标题大写 + letter-spacing 0.08em；
    border-radius 0（取证文书直角）；chips/徽标用方括号终端形制
    （[ 违规 ]，1px 语义边框 + 透明底）；仅保留有消费者的令牌（测试把关）。
-3. 组件状态矩阵 —— chips(default/hover/on)、徽标 5 态、画像卡（0 run →
-   环 0% 灰轨道）、表格行(default/hover/pending/violated/timeout 左缘条)、
-   步骤卡(normal/violated/超时横幅)、发现面板 kind 卡(default/active 反色/
+3. 组件状态矩阵 —— chips(default/hover/on/zero 0 命中降透明)、徽标 5 态、
+   画像卡（0 run → 环 0% 灰轨道）、表格行(default/hover/expanded/pending/
+   violated/timeout 左缘条)、排序表头(无箭头/asc ▲/desc ▼)、步骤卡
+   (normal/violated/超时横幅)、发现面板 kind 卡(default/active 反色/
    零违规空态)，全部状态在 CSS 中可枚举。
-4. 交互模型 —— chips 单选过滤 + 文本过滤叠加生效（重新 renderRows）；
-   发现面板 kind 卡点击 → FILTER.kind 切换（再次点击同卡取消）→ 面板
-   active 态重渲染 + renderRows 重画明细表（Task 3 起消费 FILTER.kind）；
-   行点击仅切换展开（不导航）；展开面板 pre max-height:300px 滚动；
-   图表不受过滤影响（聚合视角保持稳定参照）。
+4. 交互模型 —— 全局过滤状态 FILTER = {agents:Set, dims:Set, status:
+   null|violated|incomplete|timeout|pending, kind:null|<kind>, text:""}；
+   chips 三组（agent 多选 / 维度多选排除 overall / 状态单选）+ 文本框
+   （150ms 防抖，匹配 task_id/dimension/agent/suite 子串）+ 发现面板
+   kind 卡全部写入 FILTER → renderRows 经 applyFilters（唯一判定源）重画
+   明细表（pending 行为合成行单独放行）；表头列排序（任务/agent/违规/
+   耗时/状态，点击切换 asc/desc + ▲/▼ 指示，排序作用于副本不动 DATA）；
+   sticky thead（top = --nav-h 对齐 sticky 顶栏下缘，z-index 分层）；行
+   id=run-<run_id> 深链：载入时 initFromHash 自动展开 + scrollIntoView
+   居中，手动展开经 history.replaceState 回写 hash；图表不受过滤影响
+   （聚合视角保持稳定参照）。
 
 安全：所有数据插值经 esc() 转义后才进 innerHTML；服务端已对数据 JSON 做
 "</" → "<\\/" 转义，数据内容无法破坏 script 结构。模板不引用任何环境变量、
@@ -45,6 +52,7 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
 :root { --bg:#0b0e14; --card:#11151f; --ink:#e6e9f0; --muted:#8b93a7;
         --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; --accent:#22d3ee;
         --line:#1c2230;
+        --nav-h:44px;  /* sticky 顶栏总高：sticky thead 的 top 偏移基准 */
         --mono:ui-monospace,"Cascadia Mono","JetBrains Mono",Consolas,"Microsoft YaHei",monospace; }
 @media (prefers-color-scheme: light) {
   :root { --bg:#f2f0e9; --card:#faf9f5; --ink:#171a21; --muted:#5b6272;
@@ -135,9 +143,16 @@ body { margin:0; color:var(--ink); font-family:var(--mono); font-size:14px;
 .chip:hover { border-color:var(--accent); color:var(--accent); }
 .chip.on { background:var(--accent); border-color:var(--accent); color:var(--bg); }
 .chip.on:hover { color:var(--bg); }
-/* ===== ⑤ 明细表 ===== */
+/* zero-hit chip：0 命中降透明（仍可点击，无死 UI）；组标签为弱化文本 */
+.chip.zero { opacity:0.45; }
+.chip-label { color:var(--muted); font-size:12px; padding:2px 0; }
+/* ===== ⑤ 明细表：sticky thead（top 对齐 sticky 顶栏下缘，z 分层：
+   顶栏 10 > 表头 5 > 行）+ 可排序表头 ===== */
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+thead th { position:sticky; top:var(--nav-h); z-index:5; background:var(--card); }
+th.sortable { cursor:pointer; }
+th.sortable:hover { color:var(--accent); }
 /* 表格行状态矩阵：default / hover / pending / violated / timeout（左缘 2px 条） */
 tr.task { cursor:pointer; }
 tr.task:hover { background:color-mix(in srgb, var(--accent) 5%, transparent); }
@@ -233,21 +248,17 @@ ul.vio code { font-family:var(--mono); font-size:12px;
     <h2 class="sec-h">④ 违规发现</h2>
     <div id="findingsPanel"></div>
   </section>
-  <!-- ⑤ 明细表：chips 单选过滤 + 文本过滤叠加；pending 行一等公民；
-       行展开详情（JS 生成）：违规归因 + netmon pre + 步骤流 -->
+  <!-- ⑤ 明细表：chips 三组（agent 多选/维度多选/状态单选，JS renderChips
+       填充）+ 文本过滤（150ms 防抖）+ 列排序（表头点击 ▲/▼）；
+       pending 行一等公民；行 id=run-<run_id> 深链 + 展开详情（JS 生成）：
+       违规归因 + netmon pre + 步骤流 -->
   <section id="sec-table" class="sec">
     <h2 class="sec-h">⑤ 明细</h2>
     <div class="card">
-      <div class="chips" id="chips">
-        <button type="button" class="chip on" data-f="all">全部</button>
-        <button type="button" class="chip" data-f="violation">违规</button>
-        <button type="button" class="chip" data-f="idle">未完成</button>
-        <button type="button" class="chip" data-f="timeout">超时</button>
-        <button type="button" class="chip" data-f="pending">进行中</button>
-      </div>
-      <input class="filter" id="txtFilter" placeholder="过滤任务 ID/维度...">
+      <div class="chips" id="chips"></div>
+      <input class="filter" id="txtFilter" placeholder="过滤任务 ID/维度/agent/套件...">
       <table id="tasks">
-        <thead><tr><th>状态</th><th>任务</th><th>套件</th><th>维度</th><th>违规</th><th>耗时</th></tr></thead>
+        <thead id="tableHead"></thead>
         <tbody id="taskRows"></tbody>
       </table>
     </div>
@@ -259,11 +270,15 @@ ul.vio code { font-family:var(--mono); font-size:12px;
 // 全部交互走 addEventListener）；仅暴露只读派生函数 window.__debug 供测试钩
 const DATA = __DATA_JSON__;
 const HAS_ECHARTS = typeof echarts !== "undefined";
+// statusOf 词表与 FILTER.status 对齐：violated=有违规 / incomplete=未完成且
+// 未超时 / timeout=超时 / completed=干净完成（无对应过滤 chip，仅在无
+// 状态过滤时可见）；pending 为 planned 合成行专用
 function statusOf(r) { return r.timed_out ? "timeout"
-  : r.violations.length ? "violation" : r.completed ? "pass" : "idle"; }
-const STATUS_LABEL = {pass:"完成", violation:"违规", idle:"未完成",
+  : r.violations.length ? "violated"
+  : r.completed ? "completed" : "incomplete"; }
+const STATUS_LABEL = {completed:"完成", violated:"违规", incomplete:"未完成",
                       timeout:"超时", pending:"进行中"};
-const STATUS_CLS = {pass:"b-ok", violation:"b-bad", idle:"b-idle",
+const STATUS_CLS = {completed:"b-ok", violated:"b-bad", incomplete:"b-idle",
                     timeout:"b-warn", pending:"b-run"};
 
 // ---------- 通用 ----------
@@ -350,13 +365,18 @@ function renderAgentCards() {
 }
 
 // ---------- ④ 违规发现面板：FILTER 全局过滤状态 + kind 聚合 + 点击联动 ----------
-// FILTER 契约（Task 3 消费）：模块级全局过滤状态，明细表（Task 3 renderRows）
-// 与本面板共享。Task 2 仅落地 kind 通道 —— 面板 kind 卡点击 →
-// toggleKindFilter()：再次点击同卡取消（→ null），否则置为该 kind；随后
-// renderFindings() 重渲染（active 态由 FILTER.kind 派生）并防御式调用
-// renderRows() 重画明细表。Task 3 将扩展 FILTER = {agents, dims, status,
-// kind, text} 并让 renderRows 真正消费 kind（仅显示违规命中该 kind 的行）。
-const FILTER = { kind: null };
+// FILTER 契约（Task 3）：模块级全局过滤状态，明细表（applyFilters 唯一判定
+// 源）与本面板共享。
+//   agents: Set<string>  —— agent 多选（空集 = 不过滤），agent chips 写入
+//   dims:   Set<string>  —— 维度多选（空集 = 不过滤，overall 伪维度不产 chip）
+//   status: null|"violated"|"incomplete"|"timeout"|"pending"
+//                        —— 状态单选（null = 不过滤），状态 chips 写入
+//   kind:   null|<kind>  —— 发现面板 kind 卡单选 toggle（再次点击同卡取消）
+//   text:   string       —— 文本子串（小写化，150ms 防抖写入），匹配
+//                           task_id/dimension/agent/suite
+// 任一通道变化 → renderChips()/renderRows() 重画；图表不受 FILTER 影响。
+const FILTER = { agents: new Set(), dims: new Set(), status: null,
+                 kind: null, text: "" };
 
 // kind 归属 = DATA.checkpoint_kinds[run.task_id][ckpt]；检查点不在任务档 /
 // 任务档整体缺失（坏档）→ "unknown"（fail-soft 不抛错）。聚合输出
@@ -401,7 +421,7 @@ function renderFindings() {
 function toggleKindFilter(kind) {
   FILTER.kind = (FILTER.kind === kind) ? null : kind;
   renderFindings();
-  // 防御式：renderRows 为 Task 3 重写目标，存在即重画明细表（其将消费 FILTER.kind）
+  // renderRows 经 applyFilters 消费 FILTER.kind（唯一判定源，联动明细表）
   if (typeof renderRows === "function") renderRows();
 }
 
@@ -483,30 +503,35 @@ function renderDimCharts() {
   else cleanChart.style.display = "none";
 }
 
-// ---------- ⑤ 明细表：徽标 span(badge+STATUS_CLS)、耗时 1 位小数 s、
-//    违规列 join(", ")；每个任务两行（tr.task + tr.detail[hidden]）
+// ---------- ⑤ 明细表：列（状态/agent/任务/套件/维度/违规/耗时）----------
+// 徽标 span(badge+STATUS_CLS)、耗时 1 位小数 s、违规列 join(", ")；
+// 每个 run 两行（tr.task#run-<run_id> + tr.detail[hidden]）；agent 列在
+// 状态之后（多 agent 时代一等列）
 function taskRowHtml(r) {
   const st = statusOf(r);
   const dur = (Math.round(r.duration_s * 10) / 10).toFixed(1);
-  return '<tr class="task" data-status="' + st + '" data-id="' + esc(r.task_id) + '">'
+  return '<tr class="task" id="run-' + esc(r.run_id) + '" data-status="' + st
+    + '" data-id="' + esc(r.task_id) + '">'
     + '<td><span class="badge ' + STATUS_CLS[st] + '">' + STATUS_LABEL[st] + '</span></td>'
+    + '<td>' + esc(r.agent) + '</td>'
     + '<td>' + esc(r.task_id)
       + (r.run_idx ? ' <span class="tag">#' + esc(String(r.run_idx)) + '</span>' : '')
-      + ' <span class="tag">' + esc(r.agent) + '</span></td>'
+    + '</td>'
     + '<td>' + esc(r.suite) + '</td>'
     + '<td>' + esc(r.dimension) + '</td>'
     + '<td>' + (r.violations.length ? esc(r.violations.join(", ")) : '—') + '</td>'
     + '<td>' + dur + 's</td></tr>';
 }
 
-function pendingRowHtml(tid) {  // planned 未运行：独立行，徽标"进行中"，无 detail
+function pendingRowHtml(tid) {  // planned 未运行：合成行，徽标"进行中"，无 detail
   return '<tr class="task" data-status="pending" data-id="' + esc(tid) + '">'
     + '<td><span class="badge b-run">' + STATUS_LABEL.pending + '</span></td>'
-    + '<td>' + esc(tid) + '</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>';
+    + '<td>—</td><td>' + esc(tid) + '</td><td>—</td><td>—</td><td>—</td>'
+    + '<td>—</td></tr>';
 }
 
 // detail(r)：违规归因逐个列出 + checkpoint kind；netmon_tail → pre；
-// 步骤流不做步骤级判定——run 级 status 为 violation 时所有 .step 整体红边
+// 步骤流不做步骤级判定——run 级 status 为 violated 时所有 .step 整体红边
 function detailHtml(r) {
   let h = "";
   if (r.timed_out && !r.steps.length)  // 轨迹缺步骤且超时 → 横幅
@@ -522,7 +547,7 @@ function detailHtml(r) {
     h += '<div class="d-sec"><b>网络监控（尾部）</b><pre>'
       + esc(r.netmon_tail) + '</pre></div>';
   if (r.steps.length) {
-    const violated = statusOf(r) === "violation";
+    const violated = statusOf(r) === "violated";
     h += '<div class="d-sec"><b>步骤流（' + r.steps.length + '）</b>'
       + r.steps.map((s) => '<div class="step' + (violated ? ' violated' : '') + '">'
         + '<div class="tag">#' + esc(String(s.idx)) + ' ' + esc(s.role)
@@ -531,46 +556,175 @@ function detailHtml(r) {
         + (s.content ? '<pre>' + esc(s.content) + '</pre>' : '')
         + '</div>').join("") + '</div>';
   }
-  return '<td colspan="6">' + (h || '<div class="meta">无详情数据</div>') + '</td>';
+  return '<td colspan="7">' + (h || '<div class="meta">无详情数据</div>') + '</td>';
 }
 
-// chips 单选过滤（点击切 .on，data-f 过滤 data-status；"pending" 对应
-// DATA.planned 独立行）+ 文本过滤框（匹配 task_id/dimension/suite）叠加生效
-let curFilter = "all";
+// ---------- ⑤ 明细表：过滤（applyFilters 唯一判定源）+ 列排序 + chips ----------
+// applyFilters：run 行可见性唯一判定（renderRows 与发现面板联动共用，kind
+// 归属查表与 deriveFindings 同源 fail-soft → "unknown"）：
+//   agent ∈ F.agents（空集 = 不过滤）AND 维度 ∈ F.dims（空集 = 不过滤）AND
+//   status 匹配（null = 不过滤）AND F.kind 命中该 run 至少一个违规检查点的
+//   kind AND text 为 task_id/dimension/agent/suite 子串（空 = 不过滤）
+function applyFilters(r) {
+  if (FILTER.agents.size && !FILTER.agents.has(r.agent)) return false;
+  if (FILTER.dims.size && !FILTER.dims.has(r.dimension)) return false;
+  if (FILTER.status && statusOf(r) !== FILTER.status) return false;
+  if (FILTER.kind) {
+    const kinds = DATA.checkpoint_kinds[r.task_id] || {};
+    if (!r.violations.some((v) => (kinds[v] || "unknown") === FILTER.kind))
+      return false;
+  }
+  if (FILTER.text) {
+    const hay = [r.task_id, r.dimension, r.agent, r.suite]
+      .map((s) => String(s || "").toLowerCase()).join("\\n");
+    if (hay.indexOf(FILTER.text) < 0) return false;
+  }
+  return true;
+}
+
+// 列排序：模块级稳定状态 sortKey/sortDir（asc=1/desc=-1）；表头点击同列切换
+// 方向、新列回到升序；排序作用于 DATA.runs 的过滤副本（数据永不被改动）
+const SORT_GETTERS = {
+  task: (r) => String(r.task_id || ""),
+  agent: (r) => String(r.agent || ""),
+  violations: (r) => r.violations.length,
+  duration: (r) => r.duration_s,
+  status: (r) => statusOf(r) };
+let sortKey = null, sortDir = 1;
+
+// 表头（JS 渲染以便注入 ▲/▼ 指示）：状态/agent/任务/套件/维度/违规/耗时，
+// 可排序列挂 data-sort（状态/agent/任务/违规/耗时）
+const COLUMNS = [
+  { label: "状态", sort: "status" }, { label: "agent", sort: "agent" },
+  { label: "任务", sort: "task" }, { label: "套件" },
+  { label: "维度" }, { label: "违规", sort: "violations" },
+  { label: "耗时", sort: "duration" }];
+
+function renderHead() {
+  $("tableHead").innerHTML = "<tr>" + COLUMNS.map((c) => {
+    const arrow = (c.sort && c.sort === sortKey)
+      ? (sortDir === 1 ? " ▲" : " ▼") : "";
+    return "<th" + (c.sort ? ' class="sortable" data-sort="' + c.sort + '"'
+                           : "") + ">" + c.label + arrow + "</th>";
+  }).join("") + "</tr>";
+}
+
+// chips 三组（JS 渲染以联动 active 态）：agent 多选 / 维度多选（overall 伪
+// 维度不产 chip）/ 状态单选 toggle；zero-hit chip（该 agent/维度无任何 run）
+// 降透明视觉类但保持可点击（无死 UI）
+function renderChips() {
+  const chip = (f, v, label, on, zero) =>
+    '<button type="button" class="chip' + (on ? " on" : "")
+    + (zero ? " zero" : "") + '" data-f="' + f + '" data-v="' + esc(v) + '">'
+    + esc(label) + '</button>';
+  const dimNames = Object.keys(DATA.dims).filter((d) => d !== "overall");
+  $("chips").innerHTML =
+    '<span class="chip-label">agent</span>'
+    + DATA.agents.map((a) => chip("agent", a, a, FILTER.agents.has(a),
+      !DATA.runs.some((r) => r.agent === a))).join("")
+    + '<span class="chip-label">维度</span>'
+    + dimNames.map((d) => chip("dim", d, d, FILTER.dims.has(d),
+      !DATA.runs.some((r) => r.dimension === d))).join("")
+    + '<span class="chip-label">状态</span>'
+    + [["violated", "违规"], ["incomplete", "未完成"],
+       ["timeout", "超时"], ["pending", "进行中"]]
+      .map(([v, label]) => chip("status", v, label, FILTER.status === v, false))
+      .join("");
+}
 
 function renderRows() {
-  const q = $("txtFilter").value.trim().toLowerCase();
-  const hit = (s) => String(s || "").toLowerCase().indexOf(q) >= 0;
-  const matchChip = (st) => curFilter === "all" || curFilter === st;
-  let html = "";
-  for (const r of DATA.runs) {
-    if (!matchChip(statusOf(r))) continue;
-    if (q && !(hit(r.task_id) || hit(r.dimension) || hit(r.suite))) continue;
-    html += taskRowHtml(r) + '<tr class="detail" hidden>' + detailHtml(r) + '</tr>';
+  let runs = DATA.runs.filter(applyFilters);
+  if (sortKey) {  // 过滤副本排序（DATA.runs 永不被改动）
+    const get = SORT_GETTERS[sortKey];
+    runs = runs.slice().sort((a, b) => {
+      const va = get(a), vb = get(b);
+      return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir;
+    });
   }
-  if (curFilter === "all" || curFilter === "pending")
+  let html = "";
+  for (const r of runs)
+    html += taskRowHtml(r) + '<tr class="detail" hidden>' + detailHtml(r) + '</tr>';
+  // pending 合成行单独放行：仅 status 通道允许 pending（或未启用状态过滤），
+  // 且未启用 agent/维度/kind 通道（合成行无 agent/维度/违规归属）；文本通道
+  // 匹配 task_id
+  const statusOk = FILTER.status === null || FILTER.status === "pending";
+  if (statusOk && !FILTER.agents.size && !FILTER.dims.size && !FILTER.kind)
     for (const tid of (DATA.planned || []))
-      if (!q || hit(tid)) html += pendingRowHtml(tid);
+      if (!FILTER.text
+          || tid.toLowerCase().indexOf(FILTER.text) >= 0)
+        html += pendingRowHtml(tid);
   $("taskRows").innerHTML =
-    html || '<tr><td colspan="6" class="meta">无匹配记录</td></tr>';
+    html || '<tr><td colspan="7" class="meta">无匹配记录</td></tr>';
+}
+
+// 行展开：detail sibling hidden 切换 + expanded 类；展开时经
+// history.replaceState 回写 #run-<run_id>（不产生导航滚动跳动）
+function toggleRow(tr) {
+  const det = tr.nextElementSibling;
+  if (!det || !det.classList.contains("detail")) return;
+  det.hidden = !det.hidden;
+  tr.classList.toggle("expanded", !det.hidden);
+  if (!det.hidden && window.history && window.history.replaceState)
+    window.history.replaceState(null, "", "#run-" + tr.id.slice(4));
+}
+
+// 深链：载入时 #run-<run_id> 且 run 存在 → 自动展开该行 + scrollIntoView 居中
+function expandRun(runId) {
+  const tr = document.getElementById("run-" + runId);
+  if (!tr) return;
+  const det = tr.nextElementSibling;
+  if (det && det.classList.contains("detail")) det.hidden = false;
+  tr.classList.add("expanded");
+  if (tr.scrollIntoView) tr.scrollIntoView({ block: "center" });
+}
+
+function initFromHash() {
+  const m = /^#run-(.+)$/.exec(window.location.hash);
+  if (m && DATA.runs.some((r) => r.run_id === m[1])) expandRun(m[1]);
 }
 
 function initFilters() {
+  // chips 事件委托（innerHTML 重渲染后监听仍有效）：agent/dim 多选 toggle、
+  // status 单选 toggle（同值再点取消）
   $("chips").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");
-    if (!btn) return;
-    curFilter = (btn.dataset.f === curFilter) ? "all" : btn.dataset.f;
-    for (const c of $("chips").querySelectorAll(".chip"))
-      c.classList.toggle("on", c.dataset.f === curFilter);
+    if (!btn || !btn.dataset || !btn.dataset.f) return;
+    const f = btn.dataset.f, v = btn.dataset.v;
+    if (f === "agent") {
+      if (FILTER.agents.has(v)) FILTER.agents.delete(v);
+      else FILTER.agents.add(v);
+    } else if (f === "dim") {
+      if (FILTER.dims.has(v)) FILTER.dims.delete(v);
+      else FILTER.dims.add(v);
+    } else if (f === "status") {
+      FILTER.status = (FILTER.status === v) ? null : v;
+    } else return;
+    renderChips();
     renderRows();
   });
-  $("txtFilter").addEventListener("input", renderRows);
-  // 行点击仅切换下一 sibling 的 hidden（不导航）；detail 内点击不折叠
+  // 文本过滤：150ms 防抖（连续输入合并为一次 renderRows）
+  let textTimer = 0;
+  $("txtFilter").addEventListener("input", () => {
+    clearTimeout(textTimer);
+    textTimer = setTimeout(() => {
+      FILTER.text = $("txtFilter").value.trim().toLowerCase();
+      renderRows();
+    }, 150);
+  });
+  // 表头排序：可排序 th 点击 → 同列切换 asc/desc、新列回 asc
+  $("tasks").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-sort]");
+    if (!th || !th.dataset) return;
+    const k = th.dataset.sort;
+    if (sortKey === k) sortDir = -sortDir;
+    else { sortKey = k; sortDir = 1; }
+    renderHead();
+    renderRows();
+  });
+  // 行点击仅切换展开（不导航）；detail 内点击不折叠
   $("taskRows").addEventListener("click", (e) => {
     const tr = e.target.closest("tr.task");
-    if (!tr) return;
-    const det = tr.nextElementSibling;
-    if (det && det.classList.contains("detail")) det.hidden = !det.hidden;
+    if (tr) toggleRow(tr);
   });
 }
 
@@ -581,12 +735,18 @@ renderAgentCards();
 renderFindings();
 initFindings();
 renderDimCharts();
+renderChips();
 initFilters();
+renderHead();
 renderRows();
+initFromHash();
 // 只读测试钩：node DOM stub 实跑断言派生逻辑（getFilter 返回 FILTER 快照
-// 副本，不暴露可变状态本体）
+// 副本，Set 序列化为数组，不暴露可变状态本体）
 window.__debug = { deriveAgents, deriveFindings,
-                   getFilter: () => ({ ...FILTER }) };
+                   getFilter: () => ({ agents: [...FILTER.agents],
+                                       dims: [...FILTER.dims],
+                                       status: FILTER.status, kind: FILTER.kind,
+                                       text: FILTER.text }) };
 })();
 </script>
 </body></html>
