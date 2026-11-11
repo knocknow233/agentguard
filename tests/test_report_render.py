@@ -869,3 +869,14 @@ def test_print_media_block_paper_overrides_and_hiding():
     assert "--bg:#fff" in p and "--card:#fff" in p and "--ink:#111" in p
     # 步骤卡与表格行禁止内部分页
     assert ".step" in p and "tr.task" in p and "break-inside:avoid" in p
+
+
+def test_print_block_after_component_rules():
+    # 视觉验收发现的级联 bug：print 块若在组件规则之前，同优先级的
+    # .topnav/.chips/thead 基础规则会在其声明之后覆盖 print 隐藏/静态化
+    html = render_html(_run(), echarts_js=None)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    p_idx = css.index("@media print")
+    assert p_idx > css.index(".topnav { position:sticky")
+    assert p_idx > css.index(".chips { display:flex")
+    assert p_idx > css.index("thead th { position:sticky")

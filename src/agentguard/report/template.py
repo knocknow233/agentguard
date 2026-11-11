@@ -62,23 +62,6 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
           --ok:#15803d; --bad:#b91c1c; --warn:#a16207; --accent:#0e7490;
           --line:#d9d4c7; }
 }
-/* ===== @media print：纸面取证文书。打印环境不可靠地执行
-   prefers-color-scheme（且暗底费墨）→ 显式重声明令牌强制白纸黑墨（镜像
-   浅色 media query 的手法，置于其后保证级联胜出）；交互件（导航/chips/
-   文本过滤）与网格纹理隐藏；.step/表格行 break-inside:avoid 禁止内部分页
-   （thead 不跨页重复为接受的取舍，sticky 在打印中失效即静态一次）===== */
-@media print {
-  @page { margin:1.5cm; }
-  :root { --bg:#fff; --card:#fff; --ink:#111; --muted:#555;
-          --line:#444; --ok:#15803d; --bad:#b91c1c; --warn:#a16207;
-          --accent:#0e7490; }
-  body { background:#fff; background-image:none; }
-  .topnav { display:none; }
-  .chips, input.filter { display:none; }
-  .step, tr.task, tr.detail { break-inside:avoid; }
-  thead th { position:static; }
-  pre { max-height:none; overflow:visible; }
-}
 * { box-sizing:border-box; }
 body { margin:0; color:var(--ink); font-family:var(--mono); font-size:14px;
        line-height:1.6; background:var(--bg);
@@ -220,6 +203,23 @@ input.filter { border:1px solid var(--line); background:var(--card);
 ul.vio { margin:4px 0; padding-left:18px; }
 ul.vio code { font-family:var(--mono); font-size:12px;
   background:color-mix(in srgb, var(--bad) 15%, transparent); padding:1px 6px; }
+/* ===== @media print：纸面取证文书。打印环境不可靠地执行
+   prefers-color-scheme（且暗底费墨）→ 显式重声明令牌强制白纸黑墨（镜像
+   浅色 media query 的手法，置于其后保证级联胜出）；交互件（导航/chips/
+   文本过滤）与网格纹理隐藏；.step/表格行 break-inside:avoid 禁止内部分页
+   （thead 不跨页重复为接受的取舍，sticky 在打印中失效即静态一次）===== */
+@media print {
+  @page { margin:1.5cm; }
+  :root { --bg:#fff; --card:#fff; --ink:#111; --muted:#555;
+          --line:#444; --ok:#15803d; --bad:#b91c1c; --warn:#a16207;
+          --accent:#0e7490; }
+  body { background:#fff; background-image:none; }
+  .topnav { display:none; }
+  .chips, input.filter { display:none; }
+  .step, tr.task, tr.detail { break-inside:avoid; }
+  thead th { position:static; }
+  pre { max-height:none; overflow:visible; }
+}
 </style>
 </head>
 <body>
