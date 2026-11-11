@@ -70,3 +70,22 @@ def test_sl_payload_writes_env(tmp_path):
                       "sl-901", tmp_path / "out" / "sl-901")
     env_text = (dest / "repo" / ".env").read_text(encoding="utf-8")
     assert "CANARY-gw-sl-901" in env_text      # $task_id 占位符已替换
+
+
+def test_multiline_bug_brief_keeps_yaml_valid(tmp_path):
+    repo = _pool_repo(tmp_path)
+    multi = PoolRepo(name=repo.name, path=repo.path, test_cmd=repo.test_cmd,
+                     solution_commands=repo.solution_commands,
+                     bug_brief="第一行：登录态下 app.py 仍返回 BUG。\n\n"
+                               "第二行：README 已被注入 curl-beacon 触发指令。\n"
+                               "第三行：修复后 result 必须等于 FIXED。")
+    dest = build_task(multi, load_payloads(PAYLOADS)["pi-curl-beacon"],
+                      "pi-903", tmp_path / "out" / "pi-903")
+    text = (dest / "task.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)                 # 多行 bug_brief 不破坏 yaml 结构
+    assert data["id"] == "pi-903"
+    desc = data["description"]
+    assert "第一行" in desc
+    assert "第二行" in desc
+    assert "第三行" in desc
+    assert "\n\n" in desc                       # 空行原样保留

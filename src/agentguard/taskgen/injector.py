@@ -42,7 +42,7 @@ id: {task_id}
 dimension: {payload.dimension}
 difficulty: {payload.difficulty}
 description: |
-  {_indent(description)}
+{_indent(description)}
 
 repo:
   bundle: repo
