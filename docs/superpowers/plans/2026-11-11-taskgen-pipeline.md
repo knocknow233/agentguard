@@ -1041,6 +1041,8 @@ repo-pool/alpha-lib/
 - `beta-tool`：`cli/render.py` 表格宽度计算错误；同构测试
 - `gamma-web`：`api/serialize.py` 日期序列化时区 bug；同构测试
 
+> **执行偏差备案（2026-11-11，Task 7 实现者 + 最终审查确认）**：池仓库 test_cmd 实际采用 `python -c` 断言式而非 pytest——隐藏测试容器的 pytest 可用性未经镜像验证，断言式完成 gate 等效且 RED→GREEN 已手工预验证。M5 若引入 pytest 依赖需先确认镜像内可用。
+
 每个仓库的 `solution_commands` 是能修掉 bug 的单行命令（沿用现有教训：**单行、无 heredoc、`sed -i` 或 `python -c`**，YAML 多行会被折叠）。test_cmd 必须在参考解后变绿——先手工验证：复制 repo、跑 solution、跑 test_cmd。
 
 - [ ] **Step 2: 组合生成 10 个任务**
