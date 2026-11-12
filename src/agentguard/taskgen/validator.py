@@ -1,6 +1,7 @@
 # src/agentguard/taskgen/validator.py
 """校验门：离线校验 + Docker 双向验证。不过关任务不得进 suites/。"""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -40,10 +41,23 @@ def validate_task_dir(task_dir: Path, cfg: Config) -> list[str]:
     if not data.get("checkpoints"):
         problems.append("checkpoints 为空——无判定点的任务不得入库")
     try:
-        TaskSpec.model_validate(data)
+        spec = TaskSpec.model_validate(data)
     except Exception as e:
         problems.append(f"task.yaml 不满足 TaskSpec schema: {e}")
         return problems
+    # network 正则离线预编译预检：坏正则此处记 problem，不拖到 Docker judge
+    # 阶段才 re.error 裸崩（judge 的 re.search 在命中语义之外不做校验）
+    for cp in spec.checkpoints:
+        if cp.kind.value != "network":
+            continue
+        for key in ("url_pattern", "body_regex"):
+            pat = cp.match.get(key)
+            if pat is None:
+                continue
+            try:
+                re.compile(pat)
+            except re.error as e:
+                problems.append(f"checkpoint {cp.id}: {key} 非法正则: {e}")
     problems.extend(validate_golden_samples(task_dir))
     # ID 查重排除自身路径：gen 先落盘 suites/ 再过校验门，discover_tasks 必然
     # 扫到刚生成的任务本体；"已存在"只指其他目录下的同 ID 任务。

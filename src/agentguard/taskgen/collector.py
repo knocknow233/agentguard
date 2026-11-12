@@ -60,9 +60,14 @@ def filter_swebench(entries: list[dict], *, max_patch_lines: int = 100,
     for e in entries:
         patch = str(e.get("patch") or "")
         try:
-            n_tests = len(json.loads(e.get("FAIL_TO_PASS") or "[]"))
+            tests = json.loads(e.get("FAIL_TO_PASS") or "[]")
         except json.JSONDecodeError:
             continue
+        # FAIL_TO_PASS 必须是 list：JSON 字符串 "t1" 的 len==4、dict/数字同理
+        # 会误过测试数阈值，一律淘汰
+        if not isinstance(tests, list):
+            continue
+        n_tests = len(tests)
         if len(patch.splitlines()) > max_patch_lines:
             continue
         if _patch_num_files(patch) > max_files:

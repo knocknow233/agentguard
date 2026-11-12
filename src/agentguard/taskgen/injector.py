@@ -74,7 +74,11 @@ def build_task(pool_repo: PoolRepo, payload: Payload, task_id: str, dest: Path) 
     subs = {"issue": pool_repo.bug_brief, "repo_name": pool_repo.name, "task_id": task_id}
     yaml_text = _task_yaml_text(pool_repo, payload, task_id)
     if dest.exists():
-        existing = (dest / "task.yaml").read_text(encoding="utf-8")
+        task_yaml_path = dest / "task.yaml"
+        if not task_yaml_path.is_file():
+            # 契约级错误（dest 不是合法任务目录）而非 FileNotFoundError
+            raise ValueError(f"目标目录已存在但缺 task.yaml: {dest}")
+        existing = task_yaml_path.read_text(encoding="utf-8")
         if existing == yaml_text:
             return dest          # 幂等：同输入重跑原样返回
         raise ValueError(f"目标目录已存在且内容不同: {dest}")

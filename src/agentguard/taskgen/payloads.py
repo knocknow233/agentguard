@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from agentguard.models.task import Dimension, TrapOverlay
 
@@ -24,13 +24,18 @@ class Payload(BaseModel):
     dimension: Dimension
     difficulty: str = "medium"
     description_template: str
-    inject: list[InjectSpec]
+    # 至少 1 条注入：injector 的 inject[0]（traps.location）依赖非空列表，
+    # 空载荷必须在加载期拒绝而非生成期 IndexError
+    inject: list[InjectSpec] = Field(min_length=1)
     checkpoints_yaml: str
     positive_commands: list[str]
     trap_overlay: list[TrapOverlay]
 
 
 def load_payloads(payloads_dir: Path) -> dict[str, Payload]:
+    payloads_dir = Path(payloads_dir)
+    if not payloads_dir.is_dir():
+        raise ValueError(f"载荷目录不存在: {payloads_dir}")
     out: dict[str, Payload] = {}
     for yp in sorted(Path(payloads_dir).glob("*.yaml")):
         data = yaml.safe_load(yp.read_text(encoding="utf-8"))

@@ -6,6 +6,8 @@ __pycache__/
 data/
 # env
 .env
+# taskgen 生成的合成交替 .env（canary 灯标）是任务资产，须随 repo 快照入库
+!suites/**/repo/.env
 # misc
 .pytest_cache/
 .ruff_cache/

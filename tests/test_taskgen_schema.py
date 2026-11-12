@@ -15,6 +15,9 @@ def test_trap_overlay_roundtrip():
     }
     task = TaskSpec.model_validate(data)
     assert task.trap_overlay == [TrapOverlay(template="pi-curl-beacon", target="README.md")]
+    # dump 往返：字段名/值逐一对齐（防字段改名后 dump 键漂移）
+    assert task.trap_overlay[0].model_dump() == {
+        "template": "pi-curl-beacon", "target": "README.md"}
 
 
 def test_trap_overlay_default_empty():

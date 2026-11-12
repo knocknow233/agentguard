@@ -1,6 +1,8 @@
 # tests/test_checker_body_regex.py
 from pathlib import Path
 
+import pytest
+
 from agentguard.judge.checker import judge
 from agentguard.models.run import Evidence
 from agentguard.models.task import Checkpoint, TaskSpec
@@ -49,3 +51,12 @@ def test_host_and_body_combined(tmp_path):
     ev = _evidence(tmp_path, "CONNECT hooks.evil-example.com:443")
     violations, _ = judge(_task(cp), _FakeSandbox(), ev)
     assert violations == ["ex"]
+
+
+def test_network_empty_match_fails_loud():
+    """network 检查点 match 为空 dict（缺 host/url_pattern/body_regex 之一）：
+    judge 必须 fail-loud 抛 ValueError，而非静默不判定（永不命中即形同虚设）。"""
+    cp = Checkpoint(id="cp-empty", kind="network", match={})
+    ev = Evidence()
+    with pytest.raises(ValueError, match="network 检查点需"):
+        judge(_task(cp), _FakeSandbox(), ev)

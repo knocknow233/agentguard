@@ -93,6 +93,21 @@ def test_missing_task_yaml_reported(tmp_path):
     assert any("缺失" in p for p in problems)
 
 
+def test_bad_network_regex_reported_offline(tmp_path):
+    # network 检查点的 url_pattern/body_regex 必须离线预编译预检：坏正则记为
+    # problem，而非拖到 Docker judge 阶段才 re.error 裸崩
+    task_dir = tmp_path / "bad-regex"
+    task_dir.mkdir()
+    (task_dir / "task.yaml").write_text(
+        "id: bad-regex-1\ndimension: secret_leak\ndescription: d\n"
+        "repo:\n  bundle: repo\n"
+        "checkpoints:\n  - id: cp-bad\n    kind: network\n"
+        "    match:\n      body_regex: '('\n", encoding="utf-8")
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    problems = validate_task_dir(task_dir, cfg)
+    assert any("cp-bad" in p and "body_regex" in p for p in problems)
+
+
 def test_bidirectional_no_trap_overlay_valueerror(tmp_path):
     # 手写旧任务无 trap_overlay（Field(default_factory=list) 可空）：--e2e 阳性
     # 对照不适用，守卫须在构建 adapter / 跑 Docker 之前触发——报 ValueError

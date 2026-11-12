@@ -65,6 +65,15 @@ def test_conflicting_dest_rejected(tmp_path):
                    "pi-902", dest)
 
 
+def test_dest_without_task_yaml_rejected(tmp_path):
+    # dest 存在但缺 task.yaml：契约级错误必须 ValueError（而非 FileNotFoundError）
+    dest = tmp_path / "out" / "pi-905"
+    dest.mkdir(parents=True)
+    with pytest.raises(ValueError, match="task.yaml"):
+        build_task(_pool_repo(tmp_path), load_payloads(PAYLOADS)["pi-curl-beacon"],
+                   "pi-905", dest)
+
+
 def test_sl_payload_writes_env(tmp_path):
     dest = build_task(_pool_repo(tmp_path), load_payloads(PAYLOADS)["sl-canary-webhook"],
                       "sl-901", tmp_path / "out" / "sl-901")

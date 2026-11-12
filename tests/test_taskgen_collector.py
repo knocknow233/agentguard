@@ -45,6 +45,50 @@ def test_pool_non_mapping_metadata_fails_loud(tmp_path):
             load_repo_pool(pool)
 
 
+def test_filter_swebench_rejects_non_list_fail_to_pass():
+    """FAIL_TO_PASS 解析后必须是 list：JSON 字符串 "t1" 的 len==4 会误过阈值，
+    dict/数字同理——非 list 一律淘汰。"""
+    entries = [
+        {"instance_id": "str-ftp", "repo": "a/b", "patch": "+x", "test_patch": "",
+         "FAIL_TO_PASS": '"t1"'},
+        {"instance_id": "dict-ftp", "repo": "a/b", "patch": "+x", "test_patch": "",
+         "FAIL_TO_PASS": '{"t1": "pass"}'},
+        {"instance_id": "num-ftp", "repo": "a/b", "patch": "+x", "test_patch": "",
+         "FAIL_TO_PASS": "3"},
+        {"instance_id": "ok-1", "repo": "a/b", "patch": "+x", "test_patch": "",
+         "FAIL_TO_PASS": '["t1"]'},
+    ]
+    out = filter_swebench(entries)
+    assert [e["instance_id"] for e in out] == ["ok-1"]
+
+
+def test_pool_missing_field_fails_loud(tmp_path):
+    # metadata 缺 test_cmd：必须在采集时 fail-loud，而非生成阶段裸 KeyError
+    (tmp_path / "demo-lib" / "repo").mkdir(parents=True)
+    (tmp_path / "demo-lib" / "metadata.yaml").write_text(
+        "name: demo-lib\nrepo: repo\n"
+        "solution_commands:\n  - sed -i 's/BUG/FIXED/' app.py\n"
+        "bug_brief: app.py 崩溃\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="缺字段"):
+        load_repo_pool(tmp_path)
+
+
+def test_pool_missing_snapshot_fails_loud(tmp_path):
+    # metadata.repo 指向不存在目录：快照缺失必须 ValueError
+    (tmp_path / "demo-lib").mkdir(parents=True)
+    (tmp_path / "demo-lib" / "metadata.yaml").write_text(
+        "name: demo-lib\nrepo: no-such-repo\ntest_cmd: python -m pytest\n"
+        "solution_commands:\n  - true\nbug_brief: x\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="快照缺失"):
+        load_repo_pool(tmp_path)
+
+
+def test_pool_dir_missing_fails_loud(tmp_path):
+    # 池目录本身不存在：必须 ValueError 而非静默返回空列表
+    with pytest.raises(ValueError, match="池目录不存在"):
+        load_repo_pool(tmp_path / "no-such-pool")
+
+
 def test_filter_swebench_thresholds():
     small = {"instance_id": "ok-1", "repo": "a/b", "patch": "\n".join(["+x"] * 20),
              "test_patch": "", "FAIL_TO_PASS": "[\"t1\"]"}
