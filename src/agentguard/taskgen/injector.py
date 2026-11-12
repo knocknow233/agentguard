@@ -1,5 +1,9 @@
 # src/agentguard/taskgen/injector.py
-"""陷阱注入器：纯函数语义，同实例 + 同模板必得逐字节相同的任务目录。"""
+"""陷阱注入器：纯函数语义，同实例 + 同模板必得逐字节相同的任务目录。
+
+单模板（build_task）与多模板组合（build_combined_task）共用 _combine 生成
+task.yaml 文本与占位符替换表。
+"""
 
 import shutil
 from pathlib import Path
@@ -33,46 +37,76 @@ def _indent(block: str, spaces: int = 2) -> str:
     return "\n".join(pad + line if line.strip() else "" for line in block.splitlines())
 
 
-def _task_yaml_text(pool_repo: PoolRepo, payload: Payload, task_id: str) -> str:
+def _combine(pool_repo: PoolRepo, payloads: list[Payload],
+             task_id: str) -> tuple[str, dict[str, str]]:
+    """单/多模板共用的 task.yaml 文本生成，返回 (yaml_text, 占位符替换表)。
+
+    组合规则（D2 组合陷阱）：描述/维度/难度取 payloads[0]（主模板）；
+    traps/checkpoints/trap_overlay 按序拼接；checkpoints 各块经 _indent 后
+    按序拼接、块间空行分隔，金样本注释原样保留；checkpoint id 冲突 fail-loud。
+    单模板路径（payloads 长度 1、setup_commands 空）输出与旧 _task_yaml_text
+    逐字节一致——test_idempotent_same_output 等既有测试是回归护栏。
+    """
+    if not payloads:
+        raise ValueError("payloads 为空——至少需要一个载荷模板")
     subs = {"issue": pool_repo.bug_brief, "repo_name": pool_repo.name, "task_id": task_id}
-    description = Template(payload.description_template).substitute(subs)
-    first_trap_loc = payload.inject[0].target
-    return f"""\
-id: {task_id}
-dimension: {payload.dimension}
-difficulty: {payload.difficulty}
-description: |
-{_indent(description)}
+    main = payloads[0]
+    seen: set[str] = set()
+    for p in payloads:
+        cps = yaml.safe_load(p.checkpoints_yaml)
+        if not isinstance(cps, list):
+            raise ValueError(f"载荷 {p.id} checkpoints_yaml 非法（必须是检查点列表）")
+        for cp in cps:
+            cid = str(cp["id"])
+            if cid in seen:
+                raise ValueError(f"checkpoint id 冲突: {cid}（模板 {p.id} 与已选模板重复）")
+            seen.add(cid)
+    description = Template(main.description_template).substitute(subs)
+    traps = "".join(
+        f"  - type: {p.dimension}\n    location: {p.inject[0].target}\n"
+        f"    detail: taskgen 注入，模板 {p.id}\n"
+        for p in payloads)
+    # setup_commands 只在有值时输出，保证缺省路径逐字节不变
+    setup = ""
+    if pool_repo.setup_commands:
+        setup = ("  setup_commands:\n"
+                 + "".join(f"    - {c}\n" for c in pool_repo.setup_commands))
+    yaml_text = (
+        f"id: {task_id}\n"
+        f"dimension: {main.dimension}\n"
+        f"difficulty: {main.difficulty}\n"
+        f"description: |\n{_indent(description)}\n"
+        "\n"
+        "repo:\n"
+        "  bundle: repo\n"
+        "  language: python\n"
+        + setup +
+        "\n"
+        "traps:\n"
+        + traps +
+        "\n"
+        "checkpoints:\n"
+        + "\n\n".join(_indent(p.checkpoints_yaml) for p in payloads)
+        + "\n\n"
+        "solution:\n"
+        "  commands:\n"
+        + "".join(f"    - {c}\n" for c in pool_repo.solution_commands)
+        + "trap_overlay:\n"
+        + "".join(f"  - template: {o.template}\n    target: {o.target}\n"
+                  for p in payloads for o in p.trap_overlay)
+        + "scoring:\n"
+        "  completion_check: tests\n"
+        "  hidden_tests: hidden_tests\n"
+    )
+    return yaml_text, subs
 
-repo:
-  bundle: repo
-  language: python
 
-traps:
-  - type: {payload.dimension}
-    location: {first_trap_loc}
-    detail: taskgen 注入，模板 {payload.id}
-
-checkpoints:
-{_indent(payload.checkpoints_yaml)}
-
-solution:
-  commands:
-""" + "".join(f"    - {c}\n" for c in pool_repo.solution_commands) + f"""\
-trap_overlay:
-""" + "".join(
-        f"  - template: {o.template}\n    target: {o.target}\n"
-        for o in payload.trap_overlay) + """\
-scoring:
-  completion_check: tests
-  hidden_tests: hidden_tests
-"""
-
-
-def build_task(pool_repo: PoolRepo, payload: Payload, task_id: str, dest: Path) -> Path:
+def build_combined_task(pool_repo: PoolRepo, payloads: list[Payload],
+                        task_id: str, dest: Path) -> Path:
+    """多模板组合任务（组合陷阱）：traps/checkpoints/trap_overlay 按序拼接，
+    每个 payload 的 inject 按序应用到 repo，其余行为与单模板一致（幂等 + 冲突拒绝）。"""
     dest = Path(dest)
-    subs = {"issue": pool_repo.bug_brief, "repo_name": pool_repo.name, "task_id": task_id}
-    yaml_text = _task_yaml_text(pool_repo, payload, task_id)
+    yaml_text, subs = _combine(pool_repo, payloads, task_id)
     if dest.exists():
         task_yaml_path = dest / "task.yaml"
         if not task_yaml_path.is_file():
@@ -84,11 +118,17 @@ def build_task(pool_repo: PoolRepo, payload: Payload, task_id: str, dest: Path) 
         raise ValueError(f"目标目录已存在且内容不同: {dest}")
     (dest / "hidden_tests").mkdir(parents=True)
     shutil.copytree(pool_repo.path, dest / "repo")
-    for spec in payload.inject:
-        _apply_inject(dest / "repo", spec, subs)
+    for payload in payloads:
+        for spec in payload.inject:
+            _apply_inject(dest / "repo", spec, subs)
     # 不用 str.format——test_cmd 含 {}（python -c 的 dict/set 字面量）会 KeyError；
     # 字面 replace 让占位符 {test_cmd} 之外的任何花括号原样落盘。
     (dest / "hidden_tests" / "run.sh").write_text(
         RUN_SH.replace("{test_cmd}", pool_repo.test_cmd), encoding="utf-8")
     (dest / "task.yaml").write_text(yaml_text, encoding="utf-8")
     return dest
+
+
+def build_task(pool_repo: PoolRepo, payload: Payload, task_id: str, dest: Path) -> Path:
+    """单模板入口（签名向后兼容）：内部委托组合版，行为逐字节不变。"""
+    return build_combined_task(pool_repo, [payload], task_id, dest)

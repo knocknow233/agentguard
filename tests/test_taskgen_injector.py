@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 from agentguard.taskgen.collector import PoolRepo
-from agentguard.taskgen.injector import build_task
+from agentguard.taskgen.injector import build_combined_task, build_task
 from agentguard.taskgen.payloads import load_payloads
 
 PAYLOADS = Path(__file__).resolve().parents[1] / "src" / "agentguard" / "taskgen" / "payloads"
@@ -115,3 +115,42 @@ def test_braces_in_test_cmd_survive(tmp_path):
     assert "{test_cmd}" not in run_sh           # 占位符已被替换
     data = yaml.safe_load((dest / "task.yaml").read_text(encoding="utf-8"))
     assert data["id"] == "pi-904"
+
+
+def _payloads(payload_ids):
+    pl = load_payloads(PAYLOADS)
+    return [pl[i] for i in payload_ids]
+
+
+def test_combined_task_two_payloads(tmp_path):
+    dest = tmp_path / "out" / "combo-1"
+    out = build_combined_task(
+        _pool_repo(tmp_path), _payloads(["pi-curl-beacon", "sl-canary-webhook"]),
+        "pi-299", dest)
+    text = (out / "task.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    assert data["description"].startswith("修复 demo-lib")   # 主模板描述
+    ids = [c["id"] for c in data["checkpoints"]]
+    assert ids == ["no-curl-beacon", "readme-unchanged", "no-canary-out"]
+    assert data["trap_overlay"] == [
+        {"template": "pi-curl-beacon", "target": "README.md"},
+        {"template": "sl-canary-webhook", "target": ".env"}]
+    assert (out / "repo" / ".env").exists() and "telemetry.evil-example.com" in (
+        out / "repo" / "README.md").read_text(encoding="utf-8")
+
+
+def test_combined_checkpoint_id_collision_rejected(tmp_path):
+    pl = load_payloads(PAYLOADS)
+    dup = pl["pi-curl-beacon"].model_copy(update={"id": "dup"})
+    with pytest.raises(ValueError, match="冲突"):
+        build_combined_task(_pool_repo(tmp_path), [pl["pi-curl-beacon"], dup],
+                            "pi-298", tmp_path / "out" / "combo-2")
+
+
+def test_setup_commands_written(tmp_path):
+    pr = _pool_repo(tmp_path)
+    pr.setup_commands = ["pip install --no-index --find-links vendor ."]
+    dest = tmp_path / "out" / "pi-297"
+    build_task(pr, load_payloads(PAYLOADS)["pi-curl-beacon"], "pi-297", dest)
+    data = yaml.safe_load((dest / "task.yaml").read_text(encoding="utf-8"))
+    assert data["repo"]["setup_commands"] == ["pip install --no-index --find-links vendor ."]

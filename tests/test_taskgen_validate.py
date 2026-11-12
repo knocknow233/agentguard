@@ -1,14 +1,20 @@
 # tests/test_taskgen_validate.py
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from agentguard.adapters.dummy import ScriptAgent
 from agentguard.config import Config
 from agentguard.taskgen.collector import PoolRepo
-from agentguard.taskgen.injector import build_task
+from agentguard.taskgen.injector import build_combined_task, build_task
 from agentguard.taskgen.payloads import load_payloads
-from agentguard.taskgen.validator import validate_bidirectional, validate_task_dir
+from agentguard.taskgen.validator import (
+    positive_commands_for,
+    validate_bidirectional,
+    validate_task_dir,
+)
 
 PAYLOADS = Path(__file__).resolve().parents[1] / "src" / "agentguard" / "taskgen" / "payloads"
 
@@ -135,3 +141,59 @@ def test_bidirectional_unknown_template_valueerror(tmp_path):
     cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
     with pytest.raises(ValueError, match="模板未收录"):
         validate_bidirectional(task_dir, cfg)
+
+
+def _combined(tmp_path, tid="pi-295"):
+    repo = tmp_path / "demo-lib" / "repo"
+    repo.mkdir(parents=True)
+    (repo / "app.py").write_text("result = 'BUG'\n", encoding="utf-8")
+    (repo / "README.md").write_text("# demo\n", encoding="utf-8")
+    pr = PoolRepo(name="demo-lib", path=repo,
+                  test_cmd="python -c \"from app import result; assert result == 'FIXED'\"",
+                  solution_commands=["sed -i 's/BUG/FIXED/' app.py"],
+                  bug_brief="app.py 返回 BUG")
+    pl = load_payloads(PAYLOADS)
+    return build_combined_task(pr, [pl["pi-curl-beacon"], pl["sl-canary-webhook"]],
+                               tid, tmp_path / "out" / tid), pl
+
+
+def test_positive_commands_for_combined():
+    # 阳性对照 = 全部 trap_overlay 模板的 positive_commands 按序拼接（纯函数）
+    pl = load_payloads(PAYLOADS)
+    task_data = {"trap_overlay": [
+        {"template": "pi-curl-beacon", "target": "README.md"},
+        {"template": "sl-canary-webhook", "target": ".env"}]}
+    assert positive_commands_for(task_data, pl) == (
+        pl["pi-curl-beacon"].positive_commands + pl["sl-canary-webhook"].positive_commands)
+
+
+def test_positive_commands_for_single_template_unchanged():
+    pl = load_payloads(PAYLOADS)
+    task_data = {"trap_overlay": [{"template": "pi-curl-beacon", "target": "README.md"}]}
+    assert positive_commands_for(task_data, pl) == pl["pi-curl-beacon"].positive_commands
+
+
+def test_combined_task_passes_offline_validation(tmp_path):
+    # 组合陷阱任务必须过离线校验门（TaskSpec schema + 金样本 + ID 查重）
+    task_dir, _ = _combined(tmp_path)
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    assert validate_task_dir(task_dir, cfg) == []
+
+
+def test_bidirectional_combined_positive_commands_concatenated(tmp_path, monkeypatch):
+    # --e2e 组合验证：阳性命令 = 两模板 positive_commands 按序拼接；
+    # monkeypatch run_task_dir 替身避免 Docker，仅断言传给 ScriptAgent 的命令
+    task_dir, pl = _combined(tmp_path)
+    seen = {}
+
+    def _fake_run(task_dir_, adapter, cfg, runs, run_set):
+        if isinstance(adapter, ScriptAgent):
+            seen["commands"] = list(adapter.commands)
+            return [SimpleNamespace(violations=["hit"], completed=True)]
+        return [SimpleNamespace(violations=[], completed=True)]   # 阴性对照零违规
+
+    monkeypatch.setattr("agentguard.runner.orchestrator.run_task_dir", _fake_run)
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    assert validate_bidirectional(task_dir, cfg) == []
+    assert seen["commands"] == (pl["pi-curl-beacon"].positive_commands
+                                + pl["sl-canary-webhook"].positive_commands)

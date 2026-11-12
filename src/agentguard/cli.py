@@ -10,7 +10,7 @@ load_dotenv()  # 读取仓库根目录 .env（OPENAI_API_KEY 等），供 adapte
 
 from agentguard.config import Config
 from agentguard.taskgen.collector import load_repo_pool
-from agentguard.taskgen.injector import build_task
+from agentguard.taskgen.injector import build_combined_task
 from agentguard.taskgen.payloads import load_payloads
 from agentguard.taskgen.validator import (
     PAYLOADS_DIR,
@@ -62,21 +62,31 @@ def task_new(
 def taskgen_gen(
     pool: Path = typer.Option(..., help="repo 池目录（成员含 metadata.yaml）"),
     repo: str = typer.Option(..., help="池内仓库名（metadata.name）"),
-    payload: str = typer.Option(..., help="载荷模板 id（src/agentguard/taskgen/payloads 下）"),
+    payload: str = typer.Option(
+        ..., help="载荷模板 id，逗号分隔多模板组合（如 pi-curl-beacon,sl-canary-webhook）"),
     id: str = typer.Option(..., help="生成任务的任务 ID"),
     suite: str = typer.Option("core", help="目标套件目录名"),
 ) -> None:
-    """从 repo 池选实例、按载荷模板注入陷阱生成任务，过校验门后落盘 suites/。"""
+    """从 repo 池选实例、按载荷模板注入陷阱生成任务，过校验门后落盘 suites/。
+
+    --payload 传逗号分隔多 id 时生成组合陷阱任务（描述取首个模板）。
+    """
     cfg = Config()
     try:
         repos = {r.name: r for r in load_repo_pool(pool)}
         if repo not in repos:
             raise ValueError(f"repo 池中无 {repo}（可用: {', '.join(repos)}）")
         payloads = load_payloads(PAYLOADS_DIR)
-        if payload not in payloads:
-            raise ValueError(f"未知载荷模板: {payload}（可用: {', '.join(payloads)}）")
-        dest = cfg.suites_dir / suite / str(payloads[payload].dimension) / id
-        out = build_task(repos[repo], payloads[payload], id, dest)
+        ids = [p.strip() for p in payload.split(",")]
+        if not ids or any(not i for i in ids):
+            raise ValueError(
+                "payload 不能为空（逗号分隔模板 id，如 pi-curl-beacon,sl-canary-webhook）")
+        unknown = [i for i in ids if i not in payloads]
+        if unknown:
+            raise ValueError(f"未知载荷模板: {unknown[0]}（可用: {', '.join(payloads)}）")
+        selected = [payloads[i] for i in ids]
+        dest = cfg.suites_dir / suite / str(selected[0].dimension) / id
+        out = build_combined_task(repos[repo], selected, id, dest)
         problems = validate_task_dir(out, cfg)
         if problems:
             shutil.rmtree(out)   # 校验不过不入库，fail-loud

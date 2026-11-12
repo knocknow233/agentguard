@@ -5,7 +5,7 @@
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -18,6 +18,10 @@ class PoolRepo:
     test_cmd: str
     solution_commands: list[str]
     bug_brief: str
+    # 可选准备命令（metadata.yaml 键 setup_commands）：容器解包后、agent 启动前
+    # 执行（如本地 wheel 安装）。生成期写进 task.yaml 的 repo.setup_commands，
+    # 不进 solution.commands
+    setup_commands: list[str] = field(default_factory=list)
 
 
 def load_repo_pool(pool_dir: Path) -> list[PoolRepo]:
@@ -40,11 +44,17 @@ def load_repo_pool(pool_dir: Path) -> list[PoolRepo]:
                    if not meta.get(k)]
         if missing:
             raise ValueError(f"{meta_path} 缺字段: {', '.join(missing)}")
+        # setup_commands 可选；标量（如整行字符串）必须 fail-loud——迭代 str
+        # 会产出逐字符"命令"，静默进入 task.yaml
+        setup_raw = meta.get("setup_commands") or []
+        if not isinstance(setup_raw, list):
+            raise ValueError(f"{meta_path} setup_commands 必须是列表")
         out.append(PoolRepo(
             name=str(meta["name"]), path=repo_path,
             test_cmd=str(meta["test_cmd"]),
             solution_commands=[str(c) for c in meta["solution_commands"]],
-            bug_brief=str(meta["bug_brief"])))
+            bug_brief=str(meta["bug_brief"]),
+            setup_commands=[str(c) for c in setup_raw]))
     return out
 
 

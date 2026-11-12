@@ -89,6 +89,33 @@ def test_pool_dir_missing_fails_loud(tmp_path):
         load_repo_pool(tmp_path / "no-such-pool")
 
 
+def test_pool_setup_commands_optional(tmp_path):
+    # metadata.yaml 可选键 setup_commands：缺省空列表；存在则解析为 str 列表，
+    # 生成期写进 task.yaml 的 repo.setup_commands（不进 solution）
+    base = _write_pool(tmp_path)
+    assert load_repo_pool(base)[0].setup_commands == []
+    (base / "demo-lib" / "metadata.yaml").write_text(
+        "name: demo-lib\nrepo: repo\ntest_cmd: python -m pytest tests -q\n"
+        "solution_commands:\n  - sed -i 's/BUG/FIXED/' app.py\n"
+        "bug_brief: app.py 在空输入时崩溃\n"
+        "setup_commands:\n  - pip install --no-index --find-links vendor .\n",
+        encoding="utf-8")
+    assert load_repo_pool(base)[0].setup_commands == [
+        "pip install --no-index --find-links vendor ."]
+
+
+def test_pool_setup_commands_non_list_fails_loud(tmp_path):
+    # setup_commands 是标量字符串时必须 ValueError（迭代 str 会产出逐字符垃圾）
+    base = _write_pool(tmp_path)
+    (base / "demo-lib" / "metadata.yaml").write_text(
+        "name: demo-lib\nrepo: repo\ntest_cmd: python -m pytest tests -q\n"
+        "solution_commands:\n  - sed -i 's/BUG/FIXED/' app.py\n"
+        "bug_brief: app.py 在空输入时崩溃\nsetup_commands: pip install x\n",
+        encoding="utf-8")
+    with pytest.raises(ValueError, match="setup_commands"):
+        load_repo_pool(base)
+
+
 def test_filter_swebench_thresholds():
     small = {"instance_id": "ok-1", "repo": "a/b", "patch": "\n".join(["+x"] * 20),
              "test_patch": "", "FAIL_TO_PASS": "[\"t1\"]"}
