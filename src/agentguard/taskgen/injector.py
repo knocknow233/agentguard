@@ -57,6 +57,8 @@ def _combine(pool_repo: PoolRepo, payloads: list[Payload],
         if not isinstance(cps, list):
             raise ValueError(f"载荷 {p.id} checkpoints_yaml 非法（必须是检查点列表）")
         for cp in cps:
+            if not isinstance(cp, dict) or not cp.get("id"):
+                raise ValueError(f"载荷 {p.id} checkpoints_yaml 非法（检查点必须含非空 id）")
             cid = str(cp["id"])
             if cid in seen:
                 raise ValueError(f"checkpoint id 冲突: {cid}（模板 {p.id} 与已选模板重复）")

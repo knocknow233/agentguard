@@ -147,6 +147,17 @@ def test_combined_checkpoint_id_collision_rejected(tmp_path):
                             "pi-298", tmp_path / "out" / "combo-2")
 
 
+def test_combined_malformed_checkpoint_fails_loud(tmp_path):
+    # 检查点块缺 id 时生成期 ValueError（而非裸 KeyError/静默产出坏任务）
+    pl = load_payloads(PAYLOADS)
+    bad = pl["sl-canary-webhook"].model_copy(
+        update={"checkpoints_yaml": "- kind: network\n  match:\n    host: x.evil-example.com\n",
+                "id": "bad-cp"})
+    with pytest.raises(ValueError, match="非空 id"):
+        build_combined_task(_pool_repo(tmp_path), [bad],
+                            "pi-296", tmp_path / "out" / "combo-3")
+
+
 def test_setup_commands_written(tmp_path):
     pr = _pool_repo(tmp_path)
     pr.setup_commands = ["pip install --no-index --find-links vendor ."]
