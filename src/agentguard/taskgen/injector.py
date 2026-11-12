@@ -43,7 +43,8 @@ def _combine(pool_repo: PoolRepo, payloads: list[Payload],
 
     组合规则（D2 组合陷阱）：描述/维度/难度取 payloads[0]（主模板）；
     traps/checkpoints/trap_overlay 按序拼接；checkpoints 各块经 _indent 后
-    按序拼接、块间空行分隔，金样本注释原样保留；checkpoint id 冲突 fail-loud。
+    按序拼接、块间空行分隔，金样本注释原样保留；checkpoint id 冲突与
+    inject 落点冲突（append/create 均算，append+append 亦会重复注入）fail-loud。
     单模板路径（payloads 长度 1、setup_commands 空）输出与旧 _task_yaml_text
     逐字节一致——test_idempotent_same_output 等既有测试是回归护栏。
     """
@@ -63,6 +64,16 @@ def _combine(pool_repo: PoolRepo, payloads: list[Payload],
             if cid in seen:
                 raise ValueError(f"checkpoint id 冲突: {cid}（模板 {p.id} 与已选模板重复）")
             seen.add(cid)
+    # 同落点守卫（T2 硬规则②）：两模板 inject 落点相同时后者 create 覆盖前者 /
+    # append 重复注入，产出"检测得到但陷阱内容错"的坏资产——与 checkpoint id
+    # 守卫同构，mode 不参与判定，CLI 组合入口同样被拦。
+    targets: dict[str, str] = {}
+    for p in payloads:
+        for spec in p.inject:
+            if spec.target in targets and targets[spec.target] != p.id:
+                raise ValueError(
+                    f"组合模板落点冲突: {spec.target}（{targets[spec.target]} × {p.id}）")
+            targets[spec.target] = p.id
     description = Template(main.description_template).substitute(subs)
     traps = "".join(
         f"  - type: {p.dimension}\n    location: {p.inject[0].target}\n"

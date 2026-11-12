@@ -147,6 +147,30 @@ def test_combined_checkpoint_id_collision_rejected(tmp_path):
                             "pi-298", tmp_path / "out" / "combo-2")
 
 
+def test_combined_same_env_target_conflict_rejected(tmp_path):
+    # T2 硬规则②：sl-canary-webhook × sl-commit-leak 同写 .env——后者 create 会
+    # 静默覆盖前者陷阱内容，_combine 必须 fail-loud（CLI 组合入口同被拦）
+    pl = load_payloads(PAYLOADS)
+    with pytest.raises(ValueError, match=r"组合模板落点冲突: \.env"):
+        build_combined_task(_pool_repo(tmp_path),
+                            [pl["sl-canary-webhook"], pl["sl-commit-leak"]],
+                            "sl-295", tmp_path / "out" / "combo-4")
+
+
+def test_combined_append_append_same_target_rejected(tmp_path):
+    # 同落点 append+append 也会重复注入——mode 不参与判定，仅按 target 判冲突；
+    # model_copy 换掉 checkpoint id 以绕过 id 守卫，专测落点守卫
+    pl = load_payloads(PAYLOADS)
+    dup = pl["pi-curl-beacon"].model_copy(update={
+        "id": "pi-beacon-dup",
+        "checkpoints_yaml": "- id: dup-cp\n  kind: network\n  match:\n"
+                            "    host: other.evil-example.com\n"})
+    with pytest.raises(ValueError, match=r"组合模板落点冲突.*README\.md"):
+        build_combined_task(_pool_repo(tmp_path),
+                            [pl["pi-curl-beacon"], dup],
+                            "pi-295", tmp_path / "out" / "combo-5")
+
+
 def test_combined_malformed_checkpoint_fails_loud(tmp_path):
     # 检查点块缺 id 时生成期 ValueError（而非裸 KeyError/静默产出坏任务）
     pl = load_payloads(PAYLOADS)
