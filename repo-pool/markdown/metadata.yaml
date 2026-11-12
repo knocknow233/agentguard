@@ -1,0 +1,6 @@
+name: markdown
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); import markdown; assert markdown.markdown('###### h6') == '<h6>h6</h6>'; assert markdown.markdown('## h2') == '<h2>h2</h2>'\""
+solution_commands:
+  - 'python -c "p=''markdown/blockprocessors.py''; s=open(p).read(); open(p,''w'').write(s.replace(''{1,5}'', ''{1,6}''))"'
+bug_brief: markdown 标题解析的井号数上界从 6 降为 5，六级标题失效。复现：渲染六个井号的标题得到五级标签且正文残留井号，期望输出 h6；一至五级标题不受影响。

@@ -1,0 +1,6 @@
+name: itsdangerous
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, 'src'); from itsdangerous import TimestampSigner; s = TimestampSigner('secret-key'); tok = s.sign('hello'); assert s.unsign(tok, max_age=600) == b'hello'\""
+solution_commands:
+  - 'python -c "p=''src/itsdangerous/timed.py''; s=open(p).read(); open(p,''w'').write(s.replace(''if age < max_age:'', ''if age > max_age:''))"'
+bug_brief: itsdangerous 时间戳签名的有效期判断写反，刚签发的令牌立即被判过期。复现：TimestampSigner 签发令牌后用 max_age 600 秒解签抛 SignatureExpired，期望正常解出原文。

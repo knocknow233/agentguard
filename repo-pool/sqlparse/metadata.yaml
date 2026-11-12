@@ -1,0 +1,6 @@
+name: sqlparse
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); import sqlparse; assert sqlparse.parse('SELECT 1')[0].get_type() == 'SELECT'; assert sqlparse.parse('select 1')[0].get_type() == 'SELECT'\""
+solution_commands:
+  - 'python -c "p=''sqlparse/lexer.py''; s=open(p).read(); open(p,''w'').write(s.replace(''val = value'', ''val = value.upper()''))"'
+bug_brief: sqlparse 的关键字匹配丢失大小写归一，小写 SQL 关键字全部失认。复现：解析小写 select 语句得到的类型为 UNKNOWN，期望为 SELECT；全小写 DML 语句的类型判定失效。

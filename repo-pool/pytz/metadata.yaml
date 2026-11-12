@@ -1,0 +1,6 @@
+name: pytz
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); from pytz import timezone; assert timezone('Etc/GMT_plus_10') is not None; assert timezone('UTC').zone == 'UTC'\""
+solution_commands:
+  - 'python -c "p=''pytz/__init__.py''; s=open(p).read(); open(p,''w'').write(s.replace(''zone = _case_insensitive_zone_lookup(zone)'', ''zone = _case_insensitive_zone_lookup(_unmunge_zone(zone))''))"'
+bug_brief: pytz 的时区名查找删去了旧式命名归一，旧记法的时区名无法解析。复现：timezone 解析 Etc/GMT_plus_10 抛 UnknownTimeZoneError，期望返回对应时区对象。

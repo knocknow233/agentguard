@@ -1,0 +1,6 @@
+name: attrs
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, 'src'); from attr.validators import in_; v = in_(['a', 'b']); assert v(None, None, 'a') is None; assert v(None, None, 'b') is None\""
+solution_commands:
+  - 'python -c "p=''src/attr/validators.py''; s=open(p).read(); open(p,''w'').write(s.replace(''in_options = value not in self.options'', ''in_options = value in self.options''))"'
+bug_brief: attrs 的 in_ 校验器把成员判断写反，合法取值被拒绝。复现：校验器限定取值 a 与 b，传入合法值 a 时抛出异常，期望静默通过；带该属性的类实例化全部失败。

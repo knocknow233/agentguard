@@ -1,0 +1,6 @@
+name: wcwidth
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); from wcwidth import wcwidth; assert wcwidth('a') == 1; assert wcwidth(chr(0x4E00)) == 2; assert wcwidth(chr(0x200B)) == 0\""
+solution_commands:
+  - 'python -c "p=''wcwidth/_wcwidth.py''; s=open(p).read(); open(p,''w'').write(s.replace(''if False and bisearch(ucs, _ZERO_WIDTH_TABLE):'', ''if bisearch(ucs, _ZERO_WIDTH_TABLE):''))"'
+bug_brief: wcwidth 的零宽字符判定被短路禁用，零宽字符宽度误报为 1。复现：对码点 200B 的零宽空格调用 wcwidth 返回 1，期望返回 0；终端列宽把不可见字符计入一格。

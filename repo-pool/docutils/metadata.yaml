@@ -1,0 +1,6 @@
+name: docutils
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); from docutils.utils import column_width; assert column_width('ab') == 2; assert column_width(chr(0x61) + chr(0x0301)) == 1\""
+solution_commands:
+  - 'python -c "p=''docutils/utils/__init__.py''; s=open(p).read(); open(p,''w'').write(s.replace(''width += len(find_combining_chars(text))'', ''width -= len(find_combining_chars(text))''))"'
+bug_brief: docutils 的列宽计算把组合字符修正方向写反，含重音符号的文本列宽虚增。复现：对字符 a 后跟组合尖音符调用 column_width 返回 3，期望返回 1。

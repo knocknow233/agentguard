@@ -1,0 +1,6 @@
+name: whoosh
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, '.'); from whoosh.analysis import RegexTokenizer, LowercaseFilter; an = RegexTokenizer() | LowercaseFilter(); assert [t.text for t in an('ABC def')] == ['abc', 'def']\""
+solution_commands:
+  - 'python -c "p=''whoosh/analysis/filters.py''; s=open(p).read(); open(p,''w'').write(s.replace(''t.text = t.text.upper()'', ''t.text = t.text.lower()''))"'
+bug_brief: whoosh 分词管线的小写归一方向写反，标记文本被统一转成大写。复现：对文本 ABC def 先分词再做小写过滤得到 ABC 与 DEF，期望 abc 与 def；索引归一全部错乱。
