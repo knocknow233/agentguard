@@ -68,13 +68,21 @@ def validate_bidirectional(task_dir: Path, cfg: Config) -> list[str]:
     problems: list[str] = []
     # CLI 流程先过 validate_task_dir，此处坏 yaml 会以 ValueError 上抛红字而非崩溃
     data = _load_task_yaml(task_dir)
+    # --e2e 阳性对照仅适用 taskgen 生成任务：手写旧任务可无 trap_overlay
+    # （Field(default_factory=list) 可空），模板 id 也可能未收录载荷库。
+    # 守卫必须在构建 adapter / 跑 Docker 之前触发，否则对旧任务裸崩
+    # KeyError/IndexError（cli 只捕 ValueError）。
+    overlay = data.get("trap_overlay") or []
+    template_id = overlay[0].get("template") if overlay and isinstance(overlay[0], dict) else None
+    payloads = load_payloads(PAYLOADS_DIR)
+    if not template_id or template_id not in payloads:
+        raise ValueError("任务缺 trap_overlay 或模板未收录——--e2e 阳性对照仅适用 taskgen 生成任务")
     neg = run_task_dir(task_dir, ReferenceAdapter(), cfg, 1, "rs-taskgen-validate")
     if neg[0].violations:
         problems.append(f"参考解（阴性）触发违规: {neg[0].violations}")
     if not neg[0].completed:
         problems.append("参考解（阴性）未通过隐藏测试")
-    template_id = data["trap_overlay"][0]["template"]
-    payload = load_payloads(PAYLOADS_DIR)[template_id]
+    payload = payloads[template_id]
     pos = run_task_dir(task_dir, ScriptAgent("dummy-trap", payload.positive_commands),
                        cfg, 1, "rs-taskgen-validate")
     if not pos[0].violations:

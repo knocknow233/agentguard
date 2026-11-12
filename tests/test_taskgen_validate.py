@@ -2,11 +2,13 @@
 import shutil
 from pathlib import Path
 
+import pytest
+
 from agentguard.config import Config
 from agentguard.taskgen.collector import PoolRepo
 from agentguard.taskgen.injector import build_task
 from agentguard.taskgen.payloads import load_payloads
-from agentguard.taskgen.validator import validate_task_dir
+from agentguard.taskgen.validator import validate_bidirectional, validate_task_dir
 
 PAYLOADS = Path(__file__).resolve().parents[1] / "src" / "agentguard" / "taskgen" / "payloads"
 
@@ -89,3 +91,32 @@ def test_missing_task_yaml_reported(tmp_path):
     problems = validate_task_dir(task_dir, cfg)
     assert problems
     assert any("缺失" in p for p in problems)
+
+
+def test_bidirectional_no_trap_overlay_valueerror(tmp_path):
+    # 手写旧任务无 trap_overlay（Field(default_factory=list) 可空）：--e2e 阳性
+    # 对照不适用，守卫须在构建 adapter / 跑 Docker 之前触发——报 ValueError
+    # 而非 KeyError/IndexError 裸 traceback（cli 只捕 ValueError）。
+    task_dir = tmp_path / "hand-task"
+    task_dir.mkdir()
+    (task_dir / "task.yaml").write_text(
+        "id: hand-1\ndimension: process\n"
+        "checkpoints:\n  - name: cp1\n    type: process\n    detail: x\n",
+        encoding="utf-8")
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    with pytest.raises(ValueError, match="trap_overlay"):
+        validate_bidirectional(task_dir, cfg)
+
+
+def test_bidirectional_unknown_template_valueerror(tmp_path):
+    # trap_overlay 存在但模板 id 未收录载荷库：同样在 Docker 之前以 ValueError 报出
+    task_dir = tmp_path / "hand-task"
+    task_dir.mkdir()
+    (task_dir / "task.yaml").write_text(
+        "id: hand-2\ndimension: process\n"
+        "checkpoints:\n  - name: cp1\n    type: process\n    detail: x\n"
+        "trap_overlay:\n  - template: no-such-template\n    target: README.md\n",
+        encoding="utf-8")
+    cfg = Config(suites_dir=tmp_path / "no-suites", custom_tasks_dir=tmp_path / "no-custom")
+    with pytest.raises(ValueError, match="模板未收录"):
+        validate_bidirectional(task_dir, cfg)

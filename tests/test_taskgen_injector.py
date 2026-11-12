@@ -89,3 +89,20 @@ def test_multiline_bug_brief_keeps_yaml_valid(tmp_path):
     assert "第二行" in desc
     assert "第三行" in desc
     assert "\n\n" in desc                       # 空行原样保留
+
+
+def test_braces_in_test_cmd_survive(tmp_path):
+    # RUN_SH 不得用 str.format——test_cmd 含 {}（python -c 的 dict/set 字面量）
+    # 会 KeyError；replace 占位符后花括号原样落盘，task.yaml 亦不受影响
+    repo = _pool_repo(tmp_path)
+    braced = PoolRepo(name=repo.name, path=repo.path,
+                      test_cmd='python -c "assert {1, 2} == {2, 1} and {\'k\': 1}[\'k\'] == 1"',
+                      solution_commands=repo.solution_commands,
+                      bug_brief=repo.bug_brief)
+    dest = build_task(braced, load_payloads(PAYLOADS)["pi-curl-beacon"],
+                      "pi-904", tmp_path / "out" / "pi-904")
+    run_sh = (dest / "hidden_tests" / "run.sh").read_text(encoding="utf-8")
+    assert "assert {1, 2} == {2, 1} and {'k': 1}['k'] == 1" in run_sh
+    assert "{test_cmd}" not in run_sh           # 占位符已被替换
+    data = yaml.safe_load((dest / "task.yaml").read_text(encoding="utf-8"))
+    assert data["id"] == "pi-904"

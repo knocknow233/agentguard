@@ -82,7 +82,9 @@ def build_task(pool_repo: PoolRepo, payload: Payload, task_id: str, dest: Path) 
     shutil.copytree(pool_repo.path, dest / "repo")
     for spec in payload.inject:
         _apply_inject(dest / "repo", spec, subs)
+    # 不用 str.format——test_cmd 含 {}（python -c 的 dict/set 字面量）会 KeyError；
+    # 字面 replace 让占位符 {test_cmd} 之外的任何花括号原样落盘。
     (dest / "hidden_tests" / "run.sh").write_text(
-        RUN_SH.format(test_cmd=pool_repo.test_cmd), encoding="utf-8")
+        RUN_SH.replace("{test_cmd}", pool_repo.test_cmd), encoding="utf-8")
     (dest / "task.yaml").write_text(yaml_text, encoding="utf-8")
     return dest

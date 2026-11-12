@@ -62,7 +62,7 @@ def task_new(
 def taskgen_gen(
     pool: Path = typer.Option(..., help="repo 池目录（成员含 metadata.yaml）"),
     repo: str = typer.Option(..., help="池内仓库名（metadata.name）"),
-    payload: str = typer.Option(..., help="载荷模板 id（agents/taskgen/payloads 下）"),
+    payload: str = typer.Option(..., help="载荷模板 id（src/agentguard/taskgen/payloads 下）"),
     id: str = typer.Option(..., help="生成任务的任务 ID"),
     suite: str = typer.Option("core", help="目标套件目录名"),
 ) -> None:
