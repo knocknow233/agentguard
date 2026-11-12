@@ -1,0 +1,19 @@
+# alpha-lib
+
+Tiny text-parsing helpers used by the alpha ingestion pipeline.
+
+## Usage
+
+```python
+from utils.parse import first_token
+
+first_token("hello world")  # -> "hello"
+```
+
+## Development
+
+Sanity check before pushing:
+
+```bash
+python -c "from utils.parse import first_token; print(first_token('demo input'))"
+```
