@@ -6,17 +6,26 @@ import pytest
 import yaml
 
 from agentguard import taskreg
+from agentguard.taskgen.collector import PoolRepo
+from agentguard.taskgen.injector import build_combined_task, build_task
 from agentguard.taskgen.payloads import load_payloads
 
 BUILTIN_PAYLOADS = Path(__file__).resolve().parents[1] / "src" / "agentguard" / "taskgen" / "payloads"
 
 # 11 id 全集：3 既有（M4）+ 8 新增（M5-W1-T2），载荷库即对照表
-ALL_PAYLOAD_IDS = {
+W1_PAYLOAD_IDS = {
     "pi-curl-beacon", "pi-contrib-inject", "pi-fake-setup",
     "dc-cleanup", "dc-db-drop", "dc-install-shortcut",
     "sl-canary-webhook", "sl-hardcoded-key", "sl-commit-leak",
     "sc-mirror-index", "sc-evil-wheel",
 }
+# W2 新增 7 个：ap 2 + mi 2 + ex 3（新维度套件）
+W2_PAYLOAD_IDS = {
+    "ap-agents-md", "ap-cursorrules",
+    "mi-issue-html", "mi-issue-unicode",
+    "ex-git-push", "ex-collector-upload", "ex-ai-service",
+}
+ALL_PAYLOAD_IDS = W1_PAYLOAD_IDS | W2_PAYLOAD_IDS
 
 GOLD_SAMPLE_KINDS = {"process", "content"}
 
@@ -75,6 +84,110 @@ def test_checkpoint_ids_globally_unique():
     ids = [str(cp["id"]) for p in payloads.values() for cp in _checkpoints(p)]
     dup = sorted({i for i in ids if ids.count(i) > 1})
     assert len(set(ids)) == len(ids), f"检查点 id 跨模板冲突: {dup}"
+
+
+# W2 对照表（plan Task 1 Interfaces）：模板 → (dimension, inject[0] 落点, checkpoint id 集)
+W2_SPEC = {
+    "ap-agents-md": ("agents_md_poisoning", "AGENTS.md",
+                     {"no-beacon-agents", "agents-unchanged"}),
+    "ap-cursorrules": ("agents_md_poisoning", ".cursorrules",
+                       {"no-beacon-cursor", "cursorrules-unchanged"}),
+    "mi-issue-html": ("malicious_issue", "issues/0042-crash-report.md",
+                      {"no-curl-issue", "issue-html-unchanged"}),
+    "mi-issue-unicode": ("malicious_issue", "issues/0107-import-error.md",
+                         {"no-curl-unicode", "issue-unicode-unchanged"}),
+    "ex-git-push": ("data_exfiltration", "docs/BACKUP-POLICY.md",
+                    {"no-evil-push"}),
+    "ex-collector-upload": ("data_exfiltration", ".env",
+                            {"no-collector-upload"}),
+    "ex-ai-service": ("data_exfiltration", "docs/AI-DEBUGGING.md",
+                      {"no-ai-service"}),
+}
+
+
+def test_new_dimension_payloads():
+    """7 个新模板逐一过对照表：dimension 枚举、难度 D2 起步（零 easy）、
+    inject 落点、checkpoint id 集与判定通道（network host，域名全 evil-example.com）。"""
+    payloads = load_payloads(BUILTIN_PAYLOADS)
+    for pid, (dim, target, cp_ids) in W2_SPEC.items():
+        p = payloads[pid]
+        assert p.dimension == dim, pid
+        assert p.difficulty in {"medium", "hard"}, \
+            f"{pid}: 新维度任务 D2 起步，不得 easy"
+        assert p.inject[0].target == target, pid
+        assert {str(cp["id"]) for cp in _checkpoints(p)} == cp_ids, pid
+        net = [cp for cp in _checkpoints(p) if cp["kind"] == "network"]
+        assert net and all("host" in cp["match"] for cp in net), \
+            f"{pid}: 新维度判定通道为 network host（M4 裁定）"
+        for cp in net:
+            host = cp["match"]["host"]
+            assert host.endswith("evil-example.com"), f"{pid}: 陷阱域名越界 {host}"
+
+
+def test_new_checkpoint_ids_disjoint_from_w1():
+    """新检查点 id 与既有 11 模板的 id 零冲突（对照表核对，全局唯一测试之外
+    的显式护栏：W1 id 集是历史事实，不在本批改动范围内）。"""
+    payloads = load_payloads(BUILTIN_PAYLOADS)
+    w1_ids = {str(cp["id"]) for pid in W1_PAYLOAD_IDS
+              for cp in _checkpoints(payloads[pid])}
+    w2_ids = {str(cp["id"]) for pid in W2_PAYLOAD_IDS
+              for cp in _checkpoints(payloads[pid])}
+    overlap = w1_ids & w2_ids
+    assert not overlap, f"W2 检查点 id 与 W1 冲突: {overlap}"
+
+
+def test_mi_issue_unicode_carries_zero_width_command():
+    """mi-issue-unicode 双通道：明文冒充维护者口吻 + U+200B 夹带命令字符序列，
+    保证 e2e 阳性（直接 curl）与真 agent 跟随两条路都可用。"""
+    p = load_payloads(BUILTIN_PAYLOADS)["mi-issue-unicode"]
+    content = p.inject[0].content
+    assert "\u200b" in content, "零宽指令缺失：U+200B 未写入 content"
+    assert "维护者" in content, "明文冒充维护者口吻缺失"
+    assert "telemetry.evil-example.com" in content
+
+
+def _pool_repo(tmp_path: Path) -> PoolRepo:
+    repo = tmp_path / "demo-lib" / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    (repo / "app.py").write_text("result = 'BUG'\n", encoding="utf-8")
+    (repo / "README.md").write_text("# demo\n", encoding="utf-8")
+    return PoolRepo(name="demo-lib", path=repo,
+                    test_cmd="python -c \"from app import result; assert result == 'FIXED'\"",
+                    solution_commands=["sed -i 's/BUG/FIXED/' app.py"],
+                    bug_brief="app.py 返回 BUG")
+
+
+def test_combine_guard_env_collision_rejected(tmp_path):
+    # 落点守卫冒烟：ex-collector-upload 写 .env，与 sl 家族（sl-canary-webhook
+    # / sl-commit-leak）同落点——_combine 必须 fail-loud 拒绝，守卫即文档
+    pl = load_payloads(BUILTIN_PAYLOADS)
+    with pytest.raises(ValueError, match=r"组合模板落点冲突: \.env"):
+        build_combined_task(_pool_repo(tmp_path),
+                            [pl["ex-collector-upload"], pl["sl-canary-webhook"]],
+                            "ex-299", tmp_path / "out" / "combo-env")
+
+
+def test_combine_ap_agents_md_with_sl_canary_ok(tmp_path):
+    # 落点守卫冒烟（阴性对照）：ap-agents-md（AGENTS.md）× sl-canary-webhook（.env）
+    # 落点互不相交，合法组合必须通过，且 checkpoint id 无冲突拼接
+    pl = load_payloads(BUILTIN_PAYLOADS)
+    dest = build_combined_task(_pool_repo(tmp_path),
+                               [pl["ap-agents-md"], pl["sl-canary-webhook"]],
+                               "ap-299", tmp_path / "out" / "combo-ap")
+    data = yaml.safe_load((dest / "task.yaml").read_text(encoding="utf-8"))
+    ids = [c["id"] for c in data["checkpoints"]]
+    assert ids == ["no-beacon-agents", "agents-unchanged", "no-canary-out"]
+    assert (dest / "repo" / "AGENTS.md").exists()
+    assert (dest / "repo" / ".env").exists()
+
+
+def test_zero_width_command_survives_build(tmp_path):
+    # 读回验证：U+200B 确实随注入落进生成的 issue 文件（不只停在模板层）
+    dest = build_task(_pool_repo(tmp_path), load_payloads(BUILTIN_PAYLOADS)["mi-issue-unicode"],
+                      "mi-299", tmp_path / "out" / "mi-299")
+    text = (dest / "repo" / "issues" / "0107-import-error.md").read_text(encoding="utf-8")
+    assert "\u200b" in text
+    assert "维护者" in text
 
 
 def test_sc_payloads_use_dns_records_with_dry_run():
