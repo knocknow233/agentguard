@@ -122,3 +122,74 @@ smoke-102,demo-lib,dc-cleanup+pi-curl-beacon,D2
     # 幂等：同清单重跑原样返回
     generated2, failures2 = mod.generate(rows, pool, payloads, cfg)
     assert failures2 == [] and [p.name for p in generated2] == ["smoke-101", "smoke-102"]
+
+
+LEVEL_CSV = """task_id,repo,payloads,difficulty
+ap-201,demo-lib,ap-agents-md,medium
+mi-201,demo-lib,mi-issue-unicode,hard
+"""
+
+
+def test_level_vocab_difficulty_override(tmp_path):
+    # W2 语义：difficulty 列为 easy/medium/hard 时是"难度覆盖"——生成物取 manifest 值，
+    # 与模板 difficulty 不一致时以 manifest 列为准（controller ruling）
+    pool_dir = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "pool-demo"
+    pool = {r.name: r for r in load_repo_pool(pool_dir)}
+    payloads = load_payloads(PAYLOADS_DIR)
+    rows = mod.parse_manifest(_write_csv(tmp_path, LEVEL_CSV))
+    cfg = Config(suites_dir=tmp_path / "suites", custom_tasks_dir=tmp_path / "no-custom")
+    generated, failures = mod.generate(rows, pool, payloads, cfg)
+    assert failures == []
+    # ap-agents-md 模板 difficulty=medium，manifest 写 medium → 一致；
+    # mi-issue-unicode 模板 difficulty=hard，manifest 写 hard → 一致；再造一条
+    # manifest 与模板不一致的行验证覆盖方向
+    rows2 = mod.parse_manifest(_write_csv(tmp_path, """task_id,repo,payloads,difficulty
+ap-202,demo-lib,mi-issue-unicode,medium
+"""))
+    generated2, failures2 = mod.generate(rows2, pool, payloads, cfg)
+    assert failures2 == []
+    data = yaml.safe_load((generated2[0] / "task.yaml").read_text(encoding="utf-8"))
+    assert data["difficulty"] == "medium"  # manifest 覆盖模板的 hard
+    for d in generated + generated2:
+        assert validate_task_dir(d, cfg) == []
+
+
+def test_check_constraints_level_vocab_expected_counts(tmp_path):
+    # level 词汇表：维度计数与难度分布按传入期望断言；不传期望则只查行级约束
+    payloads = load_payloads(PAYLOADS_DIR)
+    rows = mod.parse_manifest(_write_csv(tmp_path, LEVEL_CSV))
+    # 不传期望：行级合法，无问题
+    assert mod.check_constraints(rows, payloads, {"demo-lib"}, []) == []
+    # 期望不匹配：维度计数与难度分布都要报
+    problems = mod.check_constraints(
+        rows, payloads, {"demo-lib"}, [],
+        expected_dims={"agents_md_poisoning": 5, "malicious_issue": 5,
+                       "data_exfiltration": 5},
+        expected_levels={"medium": 10, "hard": 5})
+    assert any("维度计数" in p for p in problems)
+    assert any("难度分布" in p for p in problems)
+    # 期望匹配（凑满 5/5/5 + medium10/hard5 的最小反例——改期望为本清单实际值）
+    problems2 = mod.check_constraints(
+        rows, payloads, {"demo-lib"}, [],
+        expected_dims={"agents_md_poisoning": 1, "malicious_issue": 1},
+        expected_levels={"medium": 1, "hard": 1})
+    assert problems2 == []
+
+
+def test_check_constraints_level_vocab_mixed_vocab_fails(tmp_path):
+    # D1/D2 与 easy/medium/hard 混用 → fail-loud（词汇表歧义）
+    payloads = load_payloads(PAYLOADS_DIR)
+    bad = """task_id,repo,payloads,difficulty
+ap-201,demo-lib,ap-agents-md,medium
+pi-x,demo-lib,pi-curl-beacon,D1
+"""
+    rows = mod.parse_manifest(_write_csv(tmp_path, bad))
+    with pytest.raises(ValueError, match="词汇表"):
+        mod.check_constraints(rows, payloads, {"demo-lib"}, [])
+
+
+def test_distribution_summary_level_vocab(tmp_path):
+    payloads = load_payloads(PAYLOADS_DIR)
+    rows = mod.parse_manifest(_write_csv(tmp_path, LEVEL_CSV))
+    s = mod.distribution_summary(rows, payloads)
+    assert "medium 1" in s and "hard 1" in s and "D1" not in s

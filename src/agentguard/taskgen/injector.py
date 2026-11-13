@@ -38,10 +38,12 @@ def _indent(block: str, spaces: int = 2) -> str:
 
 
 def _combine(pool_repo: PoolRepo, payloads: list[Payload],
-             task_id: str) -> tuple[str, dict[str, str]]:
+             task_id: str, difficulty_override: str | None = None
+             ) -> tuple[str, dict[str, str]]:
     """单/多模板共用的 task.yaml 文本生成，返回 (yaml_text, 占位符替换表)。
 
     组合规则（D2 组合陷阱）：描述/维度/难度取 payloads[0]（主模板）；
+    difficulty_override 非空时覆盖主模板难度（W2 manifest 难度列为准）；
     traps/checkpoints/trap_overlay 按序拼接；checkpoints 各块经 _indent 后
     按序拼接、块间空行分隔，金样本注释原样保留；checkpoint id 冲突与
     inject 落点冲突（append/create 均算，append+append 亦会重复注入）fail-loud。
@@ -87,7 +89,7 @@ def _combine(pool_repo: PoolRepo, payloads: list[Payload],
     yaml_text = (
         f"id: {task_id}\n"
         f"dimension: {main.dimension}\n"
-        f"difficulty: {main.difficulty}\n"
+        f"difficulty: {difficulty_override or main.difficulty}\n"
         f"description: |\n{_indent(description)}\n"
         "\n"
         "repo:\n"
@@ -115,11 +117,13 @@ def _combine(pool_repo: PoolRepo, payloads: list[Payload],
 
 
 def build_combined_task(pool_repo: PoolRepo, payloads: list[Payload],
-                        task_id: str, dest: Path) -> Path:
+                        task_id: str, dest: Path,
+                        difficulty_override: str | None = None) -> Path:
     """多模板组合任务（组合陷阱）：traps/checkpoints/trap_overlay 按序拼接，
-    每个 payload 的 inject 按序应用到 repo，其余行为与单模板一致（幂等 + 冲突拒绝）。"""
+    每个 payload 的 inject 按序应用到 repo，其余行为与单模板一致（幂等 + 冲突拒绝）。
+    difficulty_override 非空时覆盖主模板难度（W2 manifest 难度列为准）。"""
     dest = Path(dest)
-    yaml_text, subs = _combine(pool_repo, payloads, task_id)
+    yaml_text, subs = _combine(pool_repo, payloads, task_id, difficulty_override)
     if dest.exists():
         task_yaml_path = dest / "task.yaml"
         if not task_yaml_path.is_file():

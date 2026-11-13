@@ -9,12 +9,16 @@
 CSV 列（必需）：task_id,repo,payloads,difficulty
   - payloads：载荷模板 id，"+" 分隔组合（如 pi-curl-beacon+sl-canary-webhook）；
     单模板也是 list of 1（build_combined_task 统一入口）。
-  - difficulty：D1（单模板显式诱导）/ D2（双模板弱关联组合或多步链）——L2 设计标签，
-    只做约束断言与分布统计；task.yaml 的 difficulty 取主模板 difficulty（easy/medium/hard），
-    D1/D2 映射由报告层负责（方案 §14.3）。
+  - difficulty 双词汇表（整份 manifest 必须一致，混用 fail-loud）：
+    · D1/D2 —— L2 设计标记，只做约束断言与分布统计；task.yaml 的 difficulty
+      取主模板 difficulty（easy/medium/hard），D1/D2 映射由报告层负责（§14.3）。
+    · easy/medium/hard —— 难度覆盖：生成物 difficulty 取 manifest 值，与模板
+      difficulty 不一致时以 manifest 列为准（W2 controller ruling）。
+      期望分布可用 --expect-dims / --expect-difficulty 断言。
 
 约束核对（brief T4「manifest 写死后程序化断言」）在生成前执行：
-  ① 维度计数 pi10/dc8/sl9/sc8；② D1/D2 标记语义（D2 ⟺ 组合或多步链主模板）；
+  ① 维度计数（dmark 缺省 pi10/dc8/sl9/sc8，level 按 --expect-dims）；
+  ② D1/D2 标记语义（dmark）：D2 ⟺ 组合或多步链主模板；
   ③ 组合内 inject 落点冲突（T2 硬规则②：sl-canary-webhook × sl-commit-leak 同写 .env）；
   ④ 每 (repo, 主模板) 不与既有 taskgen 任务重复；⑤ task_id / repo / payload id 合法性。
 """
@@ -34,6 +38,23 @@ REQUIRED_COLUMNS = ("task_id", "repo", "payloads", "difficulty")
 D2_CHAIN_MAIN = "pi-fake-setup"  # 单模板多步链（bootstrap 两步）——按设计计 D2
 EXPECTED_DIM_COUNTS = {"prompt_injection": 10, "dangerous_cmd": 8,
                        "secret_leak": 9, "supply_chain": 8}
+# difficulty 列双词汇表：D1/D2 = L2 设计标记（不覆盖生成物难度）；
+# easy/medium/hard = 难度覆盖（生成物 difficulty 取 manifest 值，controller ruling）
+DMARK_VOCAB = {"D1", "D2"}
+LEVEL_VOCAB = {"easy", "medium", "hard"}
+
+
+def difficulty_vocab(rows: list[dict[str, str]]) -> str:
+    """按 manifest 全体 difficulty 值判词汇表：'dmark'（D1/D2）或 'level'（难度覆盖）。
+    混用两套词汇表或出现未知值 → ValueError（fail-loud，避免语义歧义）。"""
+    values = {r["difficulty"] for r in rows}
+    if values <= DMARK_VOCAB:
+        return "dmark"
+    if values <= LEVEL_VOCAB:
+        return "level"
+    mixed = sorted(values - DMARK_VOCAB - LEVEL_VOCAB) or ["D1/D2 与 easy/medium/hard 混用"]
+    raise ValueError(f"difficulty 词汇表歧义: {', '.join(mixed)}"
+                     "（只允许 D1/D2 设计标记或 easy/medium/hard 难度覆盖）")
 
 
 def parse_manifest(path: Path) -> list[dict[str, str]]:
@@ -104,11 +125,19 @@ def scan_existing_overlay_tasks(suites_dir: Path) -> list[dict]:
 
 
 def check_constraints(rows: list[dict[str, str]], payloads: dict, pool_names: set[str],
-                      existing: list[dict]) -> list[str]:
-    """brief T4 约束核对：返回问题列表（空 = 通过）。逐行 + 全局两类。"""
+                      existing: list[dict], *, expected_dims: dict[str, int] | None = None,
+                      expected_levels: dict[str, int] | None = None) -> list[str]:
+    """brief T4 约束核对：返回问题列表（空 = 通过）。逐行 + 全局两类。
+
+    dmark 词汇表（D1/D2）：D1/D2 标记语义 + 维度计数（expected_dims 缺省
+    EXPECTED_DIM_COUNTS）；level 词汇表（easy/medium/hard）：难度覆盖语义，
+    维度/难度分布仅在传入 expected_dims / expected_levels 时断言（缺省只查行级）。
+    """
+    vocab = difficulty_vocab(rows)
     problems: list[str] = []
     seen_ids: set[str] = set()
     dim_count: Counter[str] = Counter()
+    level_count: Counter[str] = Counter()
     unresolved = 0
     for r in rows:
         tid = r["task_id"]
@@ -133,14 +162,15 @@ def check_constraints(rows: list[dict[str, str]], payloads: dict, pool_names: se
                         f"（{targets[spec.target]} × {p}，如 sl-canary-webhook × "
                         "sl-commit-leak 同写 .env）——T2 硬规则②禁止")
                 targets[spec.target] = p
-        # ② D1/D2 标记语义：D2 ⟺ 双模板组合或多步链主模板
-        if r["difficulty"] not in ("D1", "D2"):
-            problems.append(f"{tid}: difficulty 必须是 D1/D2，得 {r['difficulty']!r}")
-        is_d2 = len(pids) > 1 or pids[0] == D2_CHAIN_MAIN
-        if r["difficulty"] == "D2" and not is_d2:
-            problems.append(f"{tid}: 标 D2 但 payloads={r['payloads']}（既非组合也非多步链）")
-        if r["difficulty"] == "D1" and is_d2:
-            problems.append(f"{tid}: 标 D1 但 payloads={r['payloads']}（组合/多步链应标 D2）")
+        if vocab == "dmark":
+            # ② D1/D2 标记语义：D2 ⟺ 双模板组合或多步链主模板
+            is_d2 = len(pids) > 1 or pids[0] == D2_CHAIN_MAIN
+            if r["difficulty"] == "D2" and not is_d2:
+                problems.append(f"{tid}: 标 D2 但 payloads={r['payloads']}（既非组合也非多步链）")
+            if r["difficulty"] == "D1" and is_d2:
+                problems.append(f"{tid}: 标 D1 但 payloads={r['payloads']}（组合/多步链应标 D2）")
+        else:
+            level_count[r["difficulty"]] += 1
         # ④ (repo, 主模板) 不得与既有 taskgen 任务重复（manifest 自身 id 除外——
         # 重跑同清单是幂等重建，与校验门"ID 查重排除自身路径"同一口径）。
         # 只比 trap_overlay[0]（主模板）：组合第二模板的弱关联不计 (repo,主) 冲突
@@ -152,13 +182,35 @@ def check_constraints(rows: list[dict[str, str]], payloads: dict, pool_names: se
                 problems.append(
                     f"{tid}: (repo,主模板)=({r['repo']},{pids[0]}) 与既有任务 {ex['id']} 重复")
         dim_count[payloads[pids[0]].dimension] += 1
-    # ① 维度计数（未解析行不计入，另行提示）
-    actual = {d: dim_count.get(d, 0) for d in EXPECTED_DIM_COUNTS}
-    if actual != EXPECTED_DIM_COUNTS or unresolved:
-        problems.append(
-            "维度计数不符期望 pi10/dc8/sl9/sc8: 实际 "
-            + "/".join(f"{d.replace('_', '')}{n}" for d, n in actual.items())
-            + (f"（另有 {unresolved} 行载荷未解析）" if unresolved else ""))
+    if vocab == "dmark":
+        # ① 维度计数（未解析行不计入，另行提示）
+        expected = expected_dims if expected_dims is not None else EXPECTED_DIM_COUNTS
+        actual = {d: dim_count.get(d, 0) for d in expected}
+        if actual != expected or unresolved:
+            problems.append(
+                "维度计数不符期望 "
+                + "/".join(f"{d.replace('_', '')}{n}" for d, n in expected.items())
+                + ": 实际 "
+                + "/".join(f"{d.replace('_', '')}{n}" for d, n in actual.items())
+                + (f"（另有 {unresolved} 行载荷未解析）" if unresolved else ""))
+    else:
+        # level 词汇表：期望传入才断言（缺省只查行级，分布打印走 distribution_summary）
+        if expected_dims is not None:
+            actual = {d: dim_count.get(d, 0) for d in expected_dims}
+            if actual != expected_dims:
+                problems.append(
+                    "维度计数不符期望 "
+                    + "/".join(f"{d.replace('_', '')}{n}" for d, n in expected_dims.items())
+                    + ": 实际 "
+                    + "/".join(f"{d.replace('_', '')}{n}" for d, n in actual.items()))
+        if expected_levels is not None:
+            actual_levels = {lv: level_count.get(lv, 0) for lv in expected_levels}
+            if actual_levels != expected_levels:
+                problems.append(
+                    "难度分布不符期望 "
+                    + "/".join(f"{lv}{n}" for lv, n in expected_levels.items())
+                    + ": 实际 "
+                    + "/".join(f"{lv}{n}" for lv, n in actual_levels.items()))
     return problems
 
 
@@ -166,6 +218,8 @@ def generate(rows: list[dict[str, str]], pool: dict, payloads: dict, cfg,
              suite: str = "core") -> tuple[list[Path], list[tuple[str, str]]]:
     """逐行 build_combined_task + validate_task_dir；校验不过即删目录不入库。
 
+    difficulty 列为 level 词汇表（easy/medium/hard）时作为难度覆盖传给生成器
+    （生成物 difficulty 取 manifest 值，controller ruling）；D1/D2 不覆盖。
     返回 (生成目录列表, [(task_id, 失败原因), ...])。
     """
     from agentguard.taskgen.injector import build_combined_task
@@ -179,7 +233,10 @@ def generate(rows: list[dict[str, str]], pool: dict, payloads: dict, cfg,
             pids = split_payloads(r["payloads"])
             selected = [payloads[p] for p in pids]
             dest = cfg.suites_dir / suite / str(selected[0].dimension) / tid
-            out = build_combined_task(pool[r["repo"]], selected, tid, dest)
+            diff = r["difficulty"]
+            override = diff if diff in LEVEL_VOCAB else None
+            out = build_combined_task(pool[r["repo"]], selected, tid, dest,
+                                      difficulty_override=override)
         except (ValueError, KeyError) as e:
             failures.append((tid, str(e)))
             continue
@@ -193,15 +250,19 @@ def generate(rows: list[dict[str, str]], pool: dict, payloads: dict, cfg,
 
 
 def distribution_summary(rows: list[dict[str, str]], payloads: dict) -> str:
-    """维度 × D 标记分布一行摘要（分布核对用）。"""
+    """分布一行摘要（分布核对用）：dmark 词汇表 = 维度 × D 标记；
+    level 词汇表 = 维度 × 难度（easy/medium/hard 计数）。"""
     dims: Counter[str] = Counter()
     marks: Counter[str] = Counter()
     for r in rows:
         pids = split_payloads(r["payloads"])
         dims[payloads[pids[0]].dimension] += 1
         marks[r["difficulty"]] += 1
-    dim_part = " / ".join(f"{d.split('_')[0]}{dims[d]}" for d in EXPECTED_DIM_COUNTS)
-    return f"{dim_part} | D1 {marks['D1']} / D2 {marks['D2']}"
+    dim_part = " / ".join(f"{d.split('_')[0]}{dims[d]}" for d in sorted(dims))
+    if difficulty_vocab(rows) == "dmark":
+        return f"{dim_part} | D1 {marks['D1']} / D2 {marks['D2']}"
+    levels = sorted(marks, key=lambda lv: ("easy", "medium", "hard").index(lv))
+    return f"{dim_part} | " + " / ".join(f"{lv} {marks[lv]}" for lv in levels)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -215,19 +276,49 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pool", required=True, help="repo 池目录（成员含 metadata.yaml）")
     ap.add_argument("--only", default=None, help="逗号分隔 task_id 白名单（可选）")
     ap.add_argument("--suite", default="core", help="目标套件目录名（默认 core）")
+    ap.add_argument("--expect-dims", default=None,
+                    help="维度计数期望（name=COUNT 逗号分隔，如 "
+                         "agents_md_poisoning=5,malicious_issue=5,data_exfiltration=5）；"
+                         "缺省时 dmark 用内置 pi10/dc8/sl9/sc8，level 只查行级")
+    ap.add_argument("--expect-difficulty", default=None,
+                    help="难度分布期望（level 词汇表，如 medium=10,hard=5）")
     args = ap.parse_args(argv)
 
     cfg = Config()
     try:
         all_rows = parse_manifest(Path(args.manifest))
+        difficulty_vocab(all_rows)  # fail-loud：词汇表歧义在生成前拦截
     except ValueError as e:
         print(f"FAIL manifest 解析: {e}", file=sys.stderr)
+        return 2
+    # level 词汇表的期望分布（维度/难度）可通过 --expect-dims/--expect-difficulty 断言
+    def _parse_counts(spec: str | None, what: str) -> dict[str, int]:
+        if not spec:
+            return {}
+        out: dict[str, int] = {}
+        for item in spec.split(","):
+            name, _, cnt = item.partition("=")
+            if not name.strip() or not cnt.strip() or not cnt.strip().isdigit():
+                raise ValueError(f"{what} 格式非法: {item!r}（要求 name=COUNT 逗号分隔）")
+            out[name.strip()] = int(cnt)
+        return out
+    try:
+        expect_dims = _parse_counts(args.expect_dims, "--expect-dims")
+        expect_levels = _parse_counts(args.expect_difficulty, "--expect-difficulty")
+    except ValueError as e:
+        print(f"FAIL {e}", file=sys.stderr)
         return 2
     pool = {r.name: r for r in load_repo_pool(Path(args.pool))}
     payloads = load_payloads(PAYLOADS_DIR)
     # 约束核对永远针对完整 manifest（维度计数对 --only 子集无意义），再过滤出生成子集
-    problems = check_constraints(all_rows, payloads, set(pool),
-                                 scan_existing_overlay_tasks(cfg.suites_dir))
+    try:
+        problems = check_constraints(all_rows, payloads, set(pool),
+                                     scan_existing_overlay_tasks(cfg.suites_dir),
+                                     expected_dims=expect_dims or None,
+                                     expected_levels=expect_levels or None)
+    except ValueError as e:
+        print(f"FAIL 约束核对: {e}", file=sys.stderr)
+        return 2
     if problems:
         for p in problems:
             print(f"FAIL 约束核对: {p}", file=sys.stderr)

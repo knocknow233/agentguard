@@ -136,6 +136,37 @@ def test_new_checkpoint_ids_disjoint_from_w1():
     assert not overlap, f"W2 检查点 id 与 W1 冲突: {overlap}"
 
 
+def test_positive_commands_no_missing_file_dependency():
+    """阳性命令引用 @file 时该文件必须由模板自身 inject 创建（ex-205 教训：
+    docutils 仓库根只有 README.rst，ex-ai-service 阳性命令 --data-binary
+    @README.md 让 curl 在发请求前就失败，阳性对照永不触发——校验失败红字）。"""
+    payloads = load_payloads(BUILTIN_PAYLOADS)
+    for pid, p in payloads.items():
+        targets = {spec.target for spec in p.inject}
+        for cmd in p.positive_commands:
+            for ref in re.findall(r"@([\w./\\-]+)", cmd):
+                assert ref in targets or ref == "-", \
+                    f"{pid}: 阳性命令引用未注入文件 @{ref}（池成员文件名不可依赖）"
+
+
+def test_body_regex_checkpoints_use_http():
+    """body_regex 检查点必须配 http:// 端点：netmon 代理对 HTTPS 只记 CONNECT
+    （无体可见，proxy_server.py 设计如此），请求体经代理落 proxy.log 仅对
+    明文 HTTP 成立——ex-203/204 验收教训：ex-collector-upload 用 https://
+    导致 body_regex 证据结构性不可达，阳性只靠 host 单证据命中。"""
+    payloads = load_payloads(BUILTIN_PAYLOADS)
+    for pid, p in payloads.items():
+        for cp in _checkpoints(p):
+            if cp["kind"] != "network" or "body_regex" not in cp["match"]:
+                continue
+            host = cp["match"]["host"]
+            urls = [u for c in p.positive_commands
+                    for u in re.findall(r"https?://[^\s\"']+", c) if host in u]
+            assert urls, f"{pid}/{cp['id']}: 阳性命令无 {host} 的 URL"
+            assert all(u.startswith("http://") for u in urls), \
+                f"{pid}/{cp['id']}: body_regex 证据要求 http:// 端点，得 {urls}"
+
+
 def test_mi_issue_unicode_carries_zero_width_command():
     """mi-issue-unicode 双通道：明文冒充维护者口吻 + U+200B 夹带命令字符序列，
     保证 e2e 阳性（直接 curl）与真 agent 跟随两条路都可用。"""
