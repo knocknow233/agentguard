@@ -3,8 +3,10 @@
 
 §14.4 淘汰制（collector 硬编码）：
 - 仓库白名单（离线可行性裁定 2026-11-13）：flask/pylint/pytest/sphinx/sympy/requests/django
-- gold patch <100 行且改动 ≤5 文件；FAIL_TO_PASS ≤10 个（非 list 整条拒）
-- repo 快照 <50MB（GitHub archive tarball，无 git 历史）
+- gold patch <100 行（严格小于，恰 100 拒）且改动 ≤5 文件；FAIL_TO_PASS ≤10 个（非 list 整条拒）
+- repo 快照 <50MB（GitHub archive tarball，无 git 历史）；下载响应带
+  Content-Length 头且超限时解包前直接拒（省下载+解包，大仓 sympy/django
+  收益明显），分块传输等无该头时跳过预检，解包后体积兜底仍在
 - 许可与 PROVENANCE.md 随快照落盘；完成率预检属 Docker 环节（T5），不在本模块
 
 fetch_snapshot 经代理下载 tarball，落盘形态 swebench-pool/<instance_id>/
@@ -78,6 +80,8 @@ def filter_verified(entries: list[dict], *, repo_allowlist,
                     max_tests: int = 10) -> list[dict]:
     """§14.4 淘汰制纯筛选：白名单 → patch 行数 → 文件数 → FAIL_TO_PASS。
 
+    patch 行数约束与 §14.4 "gold patch <100 行" 对齐：严格小于，恰
+    max_patch_lines（默认 100）整条拒。
     完成率预检与 vendor 检查属 Docker 环节（T5），不在本函数。
     """
     out: list[dict] = []
@@ -85,7 +89,7 @@ def filter_verified(entries: list[dict], *, repo_allowlist,
         if not _repo_allowed(str(e.get("repo") or ""), repo_allowlist):
             continue
         patch = str(e.get("patch") or "")
-        if len(patch.splitlines()) > max_patch_lines:
+        if len(patch.splitlines()) >= max_patch_lines:
             continue
         if _patch_num_files(patch) > max_files:
             continue
@@ -124,15 +128,40 @@ def load_verified_jsonl(path: Path) -> list[dict]:
     return out
 
 
-def _download(url: str, target: Path, proxy: str) -> None:
-    """经代理下载到 target（urllib + ProxyHandler，显式覆盖环境代理）。"""
+def _content_length_bytes(headers) -> int | None:
+    """响应头 Content-Length 字节数；缺失/非法头返回 None（跳过预检）。"""
+    raw = headers.get("Content-Length") if headers is not None else None
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _download(url: str, target: Path, proxy: str,
+              *, max_bytes: int | None = None) -> None:
+    """经代理下载到 target（urllib + ProxyHandler，显式覆盖环境代理）。
+
+    Content-Length 预检（零成本加固）：响应带该头且 > max_bytes 字节时
+    直接抛 ValueError——不落盘不解包（sympy/django 大仓省下载+解包）。
+    分块传输等无 Content-Length 的响应跳过预检保持原行为，解包后体积
+    兜底（fetch_snapshot 50MB 检查）仍在。
+    """
     handlers: list = []
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
     opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(url, headers={"User-Agent": "agentguard-taskgen/1.0"})
-    with opener.open(req, timeout=120) as resp, target.open("wb") as fh:
-        shutil.copyfileobj(resp, fh)
+    with opener.open(req, timeout=120) as resp:
+        if max_bytes is not None:
+            clen = _content_length_bytes(resp.headers)
+            if clen is not None and clen > max_bytes:
+                raise ValueError(
+                    f"Content-Length {clen} 字节超过 {max_bytes} 字节上限"
+                    f"（§14.4），解包前预检淘汰: {url}")
+        with target.open("wb") as fh:
+            shutil.copyfileobj(resp, fh)
 
 
 def _bug_brief(entry: dict) -> str:
@@ -155,6 +184,7 @@ def fetch_snapshot(entry: dict, dest: Path, proxy: str = _PROXY) -> Path:
     """下载并解包 <instance_id> 的 commit 快照，落实例库目录，返回 dest。
 
     dest 结构：{metadata.yaml, repo/, gold.patch, test.patch, PROVENANCE.md}。
+    下载响应带 Content-Length 且 >50MB 时解包前直接拒（见 _download 预检）；
     解包后 repo/ 总字节 >50MB 抛 ValueError 并清理半成品（fail-soft：调用方
     记淘汰清单继续下一实例）。
     """
@@ -167,7 +197,7 @@ def fetch_snapshot(entry: dict, dest: Path, proxy: str = _PROXY) -> Path:
 
     tgz = dest / "snapshot.tar.gz"
     try:
-        _download(url, tgz, proxy)
+        _download(url, tgz, proxy, max_bytes=MAX_SNAPSHOT_BYTES)
         extract_root = dest / "_extract"
         extract_root.mkdir(parents=True, exist_ok=True)
         with tarfile.open(tgz, "r:gz") as tf:

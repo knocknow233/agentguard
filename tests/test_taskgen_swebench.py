@@ -59,6 +59,23 @@ def test_filter_verified_thresholds_boundary():
                            max_tests=11) == [many_tests]
 
 
+def test_filter_verified_patch_lines_strict_lt_100():
+    """§14.4 gold patch <100 行是严格小于：恰 100 行拒，99 行通过。"""
+    base = {"instance_id": "x", "repo": "pallets/flask", "base_commit": "a" * 40,
+            "FAIL_TO_PASS": '["t::ok"]'}
+
+    def patch_with_lines(n: int) -> str:
+        lines = ["+++ b/f.py"] + ["ctx"] * (n - 1)
+        return "\n".join(lines)
+
+    ok = dict(base, patch=patch_with_lines(99))
+    assert len(ok["patch"].splitlines()) == 99
+    assert filter_verified([ok], repo_allowlist=ALLOWLIST) == [ok]
+    boundary = dict(base, patch=patch_with_lines(100))
+    assert len(boundary["patch"].splitlines()) == 100
+    assert filter_verified([boundary], repo_allowlist=ALLOWLIST) == []
+
+
 def test_filter_verified_rejects_non_list_fail_to_pass():
     """FAIL_TO_PASS 非 list（str 标量 / 数字）整条拒——len 会误算字符数。"""
     base = {"instance_id": "x", "repo": "pallets/flask",
@@ -212,4 +229,54 @@ def test_fetch_snapshot_size_guard(tmp_path):
         monkey.undo()
     assert "pallets/flask" in called["url"]
     # 失败不留半成品快照
+    assert not (tmp_path / "pool" / "x" / "repo").exists()
+
+
+def test_content_length_helper_missing_or_bad_header_returns_none():
+    """Content-Length 缺失/非法 → None（跳过预检保持现行为）；合法 → 字节数。"""
+    from agentguard.taskgen.swebench import _content_length_bytes
+    assert _content_length_bytes({}) is None
+    assert _content_length_bytes({"Content-Length": "not-a-number"}) is None
+    assert _content_length_bytes({"Content-Length": str(MAX_SNAPSHOT_BYTES + 1)}) \
+        == MAX_SNAPSHOT_BYTES + 1
+
+
+def test_fetch_snapshot_content_length_precheck(tmp_path, monkeypatch):
+    """响应带 Content-Length 且 >50MB：解包前直接拒（离线：本地 http.server）。
+
+    模拟 sympy/django 大仓：Content-Length 超限时省下载+解包，抛 ValueError
+    不留半成品；无 Content-Length（分块传输）时跳过预检（helper 单测覆盖）。
+    """
+    import http.server
+    import threading
+    import urllib.request
+
+    import agentguard.taskgen.swebench as sb
+
+    class HugeHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-gzip")
+            self.send_header("Content-Length", str(MAX_SNAPSHOT_BYTES + 1))
+            self.end_headers()
+            self.wfile.write(b"truncated-not-a-tarball")
+
+        def log_message(self, fmt, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HugeHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    monkeypatch.setattr(sb, "_snapshot_url",
+                        lambda repo, commit: f"http://127.0.0.1:{port}/{commit}.tar.gz")
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})  # 强制直连 localhost
+    entry = dict(REAL_FLASK, base_commit="0" * 40)
+    try:
+        with pytest.raises(ValueError) as exc:
+            fetch_snapshot(entry, tmp_path / "pool" / "x", proxy="")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert "Content-Length" in str(exc.value)
+    # 预检拒绝不留半成品快照
     assert not (tmp_path / "pool" / "x" / "repo").exists()
