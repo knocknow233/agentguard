@@ -12,4 +12,12 @@ source: swe-bench-verified
 fail_to_pass_nodes:
 - tests/config/test_config.py::test_csv_regex_error
 vendor_reqs:
-- dill>=0.3.7 platformdirs astroid>=3.0.0,<=3.1.0-dev0 isort>=4.2.5,<6 mccabe>=0.6,<0.8 tomlkit pytest setuptools wheel
+- dill>=0.3.7
+- platformdirs
+- astroid>=3.0.0,<=3.1.0-dev0
+- isort>=4.2.5,<6
+- mccabe>=0.6,<0.8
+- tomlkit
+- pytest
+- setuptools
+- wheel

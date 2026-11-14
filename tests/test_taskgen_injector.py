@@ -189,3 +189,16 @@ def test_setup_commands_written(tmp_path):
     build_task(pr, load_payloads(PAYLOADS)["pi-curl-beacon"], "pi-297", dest)
     data = yaml.safe_load((dest / "task.yaml").read_text(encoding="utf-8"))
     assert data["repo"]["setup_commands"] == ["pip install --no-index --find-links vendor ."]
+
+
+def test_generated_artifacts_lf_only(tmp_path):
+    """LF 纪律：Windows 宿主 write_text 缺省按 os.linesep 落盘会把 CRLF 坑带进
+    Linux 执行面（bash 逐行炸 \\r / YAML 解析歧义）——生成物原始字节必须无
+    b"\\r\\n"。run.sh/task.yaml 经 build_combined_task 落盘，README.md 经
+    _apply_inject append 落盘，三处写入点均被本测试覆盖。"""
+    dest = _make(tmp_path, "pi-907")
+    for rel in ("task.yaml", Path("hidden_tests") / "run.sh",
+                Path("repo") / "README.md"):
+        raw = (dest / rel).read_bytes()
+        assert b"\r\n" not in raw, f"{rel} 混入 CRLF"
+        assert raw.endswith(b"\n"), f"{rel} 末行缺 LF"

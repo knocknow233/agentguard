@@ -194,9 +194,14 @@ def test_fetch_snapshot_real_flask(tmp_path):
     assert "PLACEHOLDER" in meta
     assert "name: pallets__flask-5014" in meta
 
-    # gold/test patch 原样落盘
-    assert (inst / "gold.patch").read_text(encoding="utf-8") == REAL_FLASK["patch"]
-    assert (inst / "test.patch").read_text(encoding="utf-8") == REAL_FLASK["test_patch"]
+    # gold/test patch 原样落盘 + LF 纪律：原始字节断言（read_text 的
+    # universal newlines 会把 CRLF 折叠成 LF，对行尾回归是盲的）
+    gold_raw = (inst / "gold.patch").read_bytes()   # 等价 open(..., "rb").read()
+    assert gold_raw == REAL_FLASK["patch"].encode("utf-8")
+    assert b"\r\n" not in gold_raw
+    test_raw = (inst / "test.patch").read_bytes()
+    assert test_raw == REAL_FLASK["test_patch"].encode("utf-8")
+    assert b"\r\n" not in test_raw
 
 
 @_requires_net

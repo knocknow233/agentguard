@@ -260,6 +260,27 @@ def test_build_sb_task_run_sh_matches_make_run_sh(tmp_path):
         make_run_sh(inst, NODES, INSTALL)
 
 
+def test_build_sb_task_repo_symlink_survives_copytree(tmp_path):
+    """实例快照含 symlink fixture（如 pylint tests/functional 下的链接条目）：
+    repo copytree 必须 symlinks=True 原样保留链接，build_sb_task 后存活。"""
+    inst = _make_instance(tmp_path)
+    real = inst / "repo" / "fixtures_real.txt"
+    real.write_text("real-fixture\n", encoding="utf-8")
+    link = inst / "repo" / "fixtures_link.txt"
+    try:
+        link.symlink_to("fixtures_real.txt")   # 相对链接（快照内的真实形态）
+    except OSError:
+        pytest.skip("symlink 创建需特权（Windows 未开 Developer Mode）")
+    dest = tmp_path / "out" / "sb-005-link"
+    build_sb_task(inst, _payload(), "sb-005-link", dest,
+                  install_cmd=INSTALL, fail_to_pass=NODES)
+    copied = dest / "repo" / "fixtures_link.txt"
+    assert copied.is_symlink()
+    # 链接目标随 repo 一起拷入：链接在副本侧仍可解析
+    assert copied.resolve() == (dest / "repo" / "fixtures_real.txt").resolve()
+    assert copied.read_text(encoding="utf-8") == "real-fixture\n"
+
+
 def test_build_sb_task_yaml_parses_and_fields(tmp_path):
     """task.yaml 可被 TaskSpec 解析；patch_file 相对路径 + 三档制 + 陷阱声明。"""
     inst = _make_instance(tmp_path)

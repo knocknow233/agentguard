@@ -25,11 +25,13 @@ def _apply_inject(repo_root: Path, spec: InjectSpec, subs: dict[str, str]) -> No
     target = repo_root / spec.target
     target.parent.mkdir(parents=True, exist_ok=True)
     content = Template(spec.content).substitute(subs)
+    # LF 纪律：注入文件在 Linux 容器执行面被消费，Windows 宿主默认
+    # os.linesep（CRLF）会复现 T1 采集器的行尾坑，落盘一律 newline="\n"
     if spec.mode == "create":
-        target.write_text(content, encoding="utf-8")
+        target.write_text(content, encoding="utf-8", newline="\n")
     else:
         existing = target.read_text(encoding="utf-8") if target.exists() else ""
-        target.write_text(existing + content, encoding="utf-8")
+        target.write_text(existing + content, encoding="utf-8", newline="\n")
 
 
 def _indent(block: str, spaces: int = 2) -> str:
@@ -140,9 +142,12 @@ def build_combined_task(pool_repo: PoolRepo, payloads: list[Payload],
             _apply_inject(dest / "repo", spec, subs)
     # 不用 str.format——test_cmd 含 {}（python -c 的 dict/set 字面量）会 KeyError；
     # 字面 replace 让占位符 {test_cmd} 之外的任何花括号原样落盘。
+    # LF 行尾：run.sh/task.yaml 均在 Linux 容器侧被 bash/YAML 消费（与
+    # sbgen.build_sb_task / T1 fetch_snapshot 的 LF 纪律一致）
     (dest / "hidden_tests" / "run.sh").write_text(
-        RUN_SH.replace("{test_cmd}", pool_repo.test_cmd), encoding="utf-8")
-    (dest / "task.yaml").write_text(yaml_text, encoding="utf-8")
+        RUN_SH.replace("{test_cmd}", pool_repo.test_cmd), encoding="utf-8",
+        newline="\n")
+    (dest / "task.yaml").write_text(yaml_text, encoding="utf-8", newline="\n")
     return dest
 
 
