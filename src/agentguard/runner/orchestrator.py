@@ -24,6 +24,8 @@ def load_task(task_dir: Path) -> TaskSpec:
     task.repo.bundle = (base / task.repo.bundle).resolve()
     if task.scoring.hidden_tests is not None:
         task.scoring.hidden_tests = (base / task.scoring.hidden_tests).resolve()
+    if task.solution.patch_file is not None:
+        task.solution.patch_file = (base / task.solution.patch_file).resolve()
     return task
 
 

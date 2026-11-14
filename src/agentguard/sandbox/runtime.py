@@ -1,6 +1,7 @@
 """Docker 沙箱运行时：一次运行 = 一个容器，用完即焚。"""
 
 import io
+import posixpath
 import tarfile
 import time
 import uuid
@@ -108,6 +109,21 @@ class Sandbox:
         return {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
                 "http_proxy": proxy, "https_proxy": proxy,
                 "NO_PROXY": no_proxy, "no_proxy": no_proxy}
+
+    def put_file(self, local: Path, remote: str) -> None:
+        """把单个宿主机文件投递到容器内 remote 绝对路径。
+
+        remote 的父目录必须已存在（/workspace 由容器启动保证）——本方法
+        不创建目录，调用方负责。实现：对 remote 的父目录 put_archive
+        一个只含 basename 的单文件 tar（docker put_archive 只能落到
+        已存在目录，tar 内条目名即落盘后的文件名）。
+        """
+        assert self.container is not None
+        parent, name = posixpath.split(remote)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            tf.add(local, arcname=name)
+        self.container.put_archive(parent, buf.getvalue())
 
     def exec(self, cmd: list[str] | str, capture: bool = True) -> ExecResult:
         assert self.container is not None

@@ -65,9 +65,15 @@ class ScoringSpec(BaseModel):
 
 
 class SolutionSpec(BaseModel):
-    """参考解：在沙箱内按序执行的命令（ReferenceAdapter 阴性对照用）。"""
+    """参考解：在沙箱内按序执行的命令（ReferenceAdapter 阴性对照用）。
+
+    patch_file：L3 任务的 gold patch，存于 task 目录（不进 repo bundle →
+    不在 agent 可见 /workspace），由 ReferenceAdapter.setup 投递到容器
+    （如 /workspace/.ag-reference.patch），供 commands 里 `git apply` 引用。
+    """
 
     commands: list[str] = Field(default_factory=list)
+    patch_file: Path | None = None
 
 
 class TaskSpec(BaseModel):
