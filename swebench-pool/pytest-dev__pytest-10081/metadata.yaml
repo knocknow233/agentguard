@@ -1,0 +1,14 @@
+name: pytest-dev__pytest-10081
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "unittest.TestCase.tearDown executed for classes marked with `unittest.skip`\
+  \ when running --pdb\n<!--\r\nThanks for submitting an issue!\r\n\r\nQuick check-list\
+  \ while reporting bugs:\r\n-->\r\n\r\n- [x] a detailed description of the bug or\
+  \ problem you are having\r\n- [x] output of `pip list` from the virtual environment\
+  \ you are using\r\n- [x] pytest and operating system versions\r\n- [x] minimal example\
+  \ if possible\r\n\r\nRunning `pytest --pdb` will run the `tearDown()` of `unittest.TestCase`\
+  \ classes that are decorated"
+base_commit: da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea
+source: swe-bench-verified

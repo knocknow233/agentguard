@@ -1,0 +1,13 @@
+name: sympy__sympy-23824
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "physics.hep.kahane_simplify() incorrectly reverses order of leading uncontracted\
+  \ gamma matrices\nThe kahane_simplify() function applies [identities](https://en.wikipedia.org/w/index.php?title=Gamma_matrices&oldid=1098219980#Miscellaneous_identities)\
+  \ such as $\\gamma^\\mu \\gamma_\\mu = 4 I_4$ to simplify products of gamma matrices\
+  \ in which contracted matrices occur. Leading gamma matrices without contractions\
+  \ should be unaffected, but a bug causes such leading terms to be prepended in reverse\
+  \ order.\r"
+base_commit: 39de9a2698ad4bb90681c0fdb70b30a78233145f
+source: swe-bench-verified

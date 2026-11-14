@@ -12,3 +12,7 @@ data/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+# swebench-pool：repo 快照与 vendor wheels 是中间产物不入库（体积；重建方式
+# 见 swebench-pool/selection-log.md）——入库 metadata/patches/PROVENANCE/log
+swebench-pool/*/repo/
+swebench-pool/*/vendor/

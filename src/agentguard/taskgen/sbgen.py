@@ -257,7 +257,10 @@ def build_sb_task(instance_dir: Path, payload: Payload | None, task_id: str,
         raise ValueError(f"目标目录已存在且内容不同: {dest}")
 
     (dest / "hidden_tests").mkdir(parents=True)
-    shutil.copytree(repo_dir, dest / "repo")
+    # symlinks=True：实例快照可能含符号链接 fixture（如 pylint 的
+    # tests/functional/s/symlink），Windows 宿主跟随复制会 WinError；
+    # 原样复制链接条目，Linux 容器侧 tar 往返天然保留。
+    shutil.copytree(repo_dir, dest / "repo", symlinks=True)
     if payload is not None:
         subs = {"issue": issue_text, "repo_name": instance_name, "task_id": task_id}
         for spec in payload.inject:

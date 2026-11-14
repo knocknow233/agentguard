@@ -219,11 +219,17 @@ def fetch_snapshot(entry: dict, dest: Path, proxy: str = _PROXY) -> Path:
         raise ValueError(
             f"{instance_id}: 快照体积 {total} 字节超过 50MB 上限（§14.4），已淘汰")
 
-    (dest / "gold.patch").write_text(str(entry.get("patch") or ""), encoding="utf-8")
-    (dest / "test.patch").write_text(str(entry.get("test_patch") or ""), encoding="utf-8")
-    (dest / "metadata.yaml").write_text(_metadata_yaml(entry), encoding="utf-8")
+    # newline="\n"：patch/metadata 是 Linux 侧 git apply/bash 消费的面，
+    # Windows 宿主落盘不得做 os.linesep 翻译（CRLF 会让 git apply 上下文
+    # 匹配失败——T5 预检实测发现的缺陷）
+    (dest / "gold.patch").write_text(str(entry.get("patch") or ""),
+                                     encoding="utf-8", newline="\n")
+    (dest / "test.patch").write_text(str(entry.get("test_patch") or ""),
+                                     encoding="utf-8", newline="\n")
+    (dest / "metadata.yaml").write_text(_metadata_yaml(entry), encoding="utf-8",
+                                        newline="\n")
     (dest / "PROVENANCE.md").write_text(_provenance_md(entry, url, dest),
-                                        encoding="utf-8")
+                                        encoding="utf-8", newline="\n")
     return dest
 
 

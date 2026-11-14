@@ -1,0 +1,14 @@
+name: sympy__sympy-21612
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "Latex parsing of fractions yields wrong expression due to missing brackets\n\
+  Problematic latex expression: `\"\\\\frac{\\\\frac{a^3+b}{c}}{\\\\frac{1}{c^2}}\"\
+  `\r\n\r\nis parsed to: `((a**3 + b)/c)/1/(c**2)`.\r\n\r\nExpected is: `((a**3 +\
+  \ b)/c)/(1/(c**2))`. \r\n\r\nThe missing brackets in the denominator result in a\
+  \ wrong expression.\r\n\r\n## Tested on\r\n\r\n- 1.8\r\n- 1.6.2\r\n\r\n## Reproduce:\r\
+  \n\r\n```\r\nroot@d31ef1c26093:/# python3\r\nPython 3.6.9 (default, Jan 26 2021,\
+  \ 15:33:00)\r\n[GCC 8.4.0] on linux\r\nType \"help\", \"copyright\", \"cr"
+base_commit: b4777fdcef467b7132c055f8ac2c9a5059e6a145
+source: swe-bench-verified
