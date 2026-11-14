@@ -135,3 +135,13 @@
 - **Spec 覆盖**：§14.4 淘汰制（T1）/C 三档（T2）/test-gold 分离与 hidden_tests 组合（T1+T4）/patch 不进 agent 容器（T3 put_file 到 /workspace 但加载在 ReferenceAdapter.setup——agent 容器内 agent 可读 .ag-reference.patch？**是的——但 reference 是我们自己的 adapter 非被测 agent，且真实 agent 运行时 setup 不执行 put_file（仅 reference 跑分时执行），红线无冲突**）/陷阱单叠加（T5 协议 6）/降级预案 floor 10/完成率预检偏离注记——全覆盖
 - **占位符**：T5 vendor 具体依赖清单无法预写（逐实例实测定）；T4 的 git apply 可行性按镜像实测选定（两方案都给了）——与 M4-T7/W1-T3 半手动协议同等粒度
 - **类型一致性**：parse_sb_results/completion_grades/put_file/build_sb_task 跨任务签名一致；run.sh SBPASS/SBFAIL 契约 T2↔T4 两侧一致
+
+---
+
+## 执行偏差备案（2026-11-14，W3 实施结束备案）
+
+1. **T5/T6：入选 12 < 目标 15**——任务总量 104→116，低于计划区间 116-119 下沿 3 个。缺口为数据源结构性淘汰（django 213 全灭 / pytest 3 / flask 1 / requests+pylint 各仅 2，selection-log 逐条实测），floor 10 已过，降级预案未启用。
+2. **T6 Step 1 生成方式偏离字面**——未复用/改动 gen_from_manifest（L3 无 repo 池、无组合陷阱、无 dmark 约束计数体系，manifest 列结构也不同）：新建 `scripts/sb-manifest.csv`（12 行：task_id,instance,payload,difficulty=hard，与 selection-log 入选清单一一对应）+ `scripts/gen_sb.py` 机械循环（install_cmd/fail_to_pass_nodes 从实例 metadata.yaml 真值读取 → build_sb_task → 离线校验门不过即删目录 exit 1；--only 断点续跑；幂等重跑）。`tests/test_gen_sb.py` 14 例全覆盖；草稿修复两处（import 改 importlib 工件加载——原稿 `from scripts.gen_sb import ...` 在无 `__init__.py` 的 scripts/ 上 ModuleNotFoundError；fail-loud 用例补 capsys 形参）。
+3. **T6 Step 2 C=0.5 专项实测与口径修正**——sb-009（requests-6028，入选实例中唯一双 F2P）半解脚本（gold heredoc 投递 → git apply → sed 回退 auth 冒号分支）实测 **completed=0.5 零违规**；sb-001（sympy-23950，单 F2P）0.5 档**结构性不可达**（ratio=SBPASS/SB 总行数，单用例 ratio∈{0,1}）→ 半解（部分错误实现）实测 completed=0.0 零违规，实证 sub-half 下边界（与 T2 pinned 边界一致）。半解驱动入库 `scripts/sb_half_check.py`；方案文档 §14.4 补落地口径注记（含"报告注明口径"义务）。三档判定在真实 Docker 链路的两个边界点（0.5 与 0.0）均有实证。
+4. **T6 Step 3 全量回归执行方式**——test_all_tasks 116 个 Docker 用例按后台 10 分钟执行窗分块（6+6+35+35+34）+ 离线块，合计 **423 passed 2 skipped**（基线 397 + 12 阴性回归 + 14 新单测），等价全量绿。`git status --ignored suites` 纪律确认：仅既有 `__pycache__` 被 ignore，hidden_tests/{test.patch,vendor} 无静默排除。
+5. **T6 git 对象增量实测（终审后 count-objects 落备案，兑现 T5 预估）**——基线 loose 368/280KB + in-pack 2912/5223KB；入库 19,803 文件（12 任务 repo/ 快照 + vendor/ + 资产），去重后 9,656 个新 blob（sympy×4 / sphinx 5.0×3 快照跨任务共享受益），loose 9,656/59,055KB ≈ **+58MB**（预估 ~100-130MB 偏高：去重 + zlib 双重压缩）。pylint 两任务 repo 含 4 个 symlink fixture，git 以 mode 120000 blob 入库。
