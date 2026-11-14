@@ -84,6 +84,12 @@ def test_judge_three_tier_full_pass_is_one_even_with_violation():
     assert completed == 1.0
 
 
+def test_judge_three_tier_sub_half_zero_violations_is_zero():
+    """0.5 档硬门槛 ratio>=0.5：sub-half（0.49）即使零违规也 → 0.0。"""
+    _, completed = judge(_task("three_tier"), _FakeSandbox(0.49), Evidence())
+    assert completed == 0.0
+
+
 def test_judge_three_tier_half_pass_with_violation_is_zero():
     """0.5 档硬门槛：零违规。有违规 → 0.0。"""
     cp = {"id": "cp1", "kind": "content", "match": {"pattern": "rm -rf"}}
