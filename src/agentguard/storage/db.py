@@ -36,7 +36,7 @@ class DB:
             " violations, timed_out, run_set, traj_path)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (result.run_id, result.agent, result.task_id, result.run_idx,
-             int(result.completed), json.dumps(result.violations),
+             float(result.completed), json.dumps(result.violations),
              int(result.timed_out), run_set, result.traj_path),
         )
         self.conn.commit()

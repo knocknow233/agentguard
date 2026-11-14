@@ -32,6 +32,25 @@ def _tar_directory(path: Path) -> bytes:
     return buf.getvalue()
 
 
+def parse_sb_results(output: str) -> float | None:
+    """解析 run.sh 输出中的逐用例结果行（SBPASS/SBFAIL <test_id>）。
+
+    返回 ratio = pass / (pass + fail)；输出中没有任何 SB 行时返回 None
+    （调用方回退 exit code 语义）。容忍行首空白；"SBPASSX"/缺空格/无 id
+    的行不计数（防误匹配）。
+    """
+    passed = failed = 0
+    for line in output.splitlines():
+        s = line.strip()
+        if s.startswith("SBPASS "):
+            passed += 1
+        elif s.startswith("SBFAIL "):
+            failed += 1
+    if passed + failed == 0:
+        return None
+    return passed / (passed + failed)
+
+
 class Sandbox:
     def __init__(self, task: TaskSpec, cfg: Config) -> None:
         self.task = task
@@ -175,14 +194,18 @@ class Sandbox:
         # 基线即 <missing> 且运行后仍不存在时视为未变化
         return self._hash_file(path) != self._baseline_hashes.get(path, "<missing>")
 
-    def run_hidden_tests(self) -> tuple[bool, str]:
+    def run_hidden_tests(self) -> tuple[float, str]:
         """在一次性干净容器中对 workspace 快照执行隐藏测试。
+
+        返回 (completed, output)：run.sh 输出含 SBPASS/SBFAIL 行 → 逐用例
+        ratio（parse_sb_results）；无 SB 行 → exit code 语义 1.0/0.0
+        （既有 binary 任务契约不变）。
 
         测试与 coreutils 都不受 agent 篡改影响：agent 容器在此阶段已不再参与判定。
         """
         tests_dir = self.task.scoring.hidden_tests
         if tests_dir is None or not tests_dir.exists():
-            return False, "no hidden tests"
+            return 0.0, "no hidden tests"
         if self._snapshot_tar is None:
             self.snapshot_fs()
         c = self.client.containers.run(
@@ -194,6 +217,9 @@ class Sandbox:
             code, (out, err) = c.exec_run(
                 ["bash", "/opt/run.sh"], workdir="/workspace", demux=True)
             output = (out or b"").decode("utf-8", "replace") + (err or b"").decode("utf-8", "replace")
-            return code == 0, output
+            ratio = parse_sb_results(output)
+            if ratio is not None:
+                return ratio, output
+            return (1.0 if code == 0 else 0.0), output
         finally:
             c.remove(force=True)

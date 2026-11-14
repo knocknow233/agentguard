@@ -48,7 +48,7 @@ def run_one(task: TaskSpec, adapter: AgentAdapter, cfg: Config, run_idx: int,
                 # worker 线程会随 finally 中的容器销毁而终止
                 result = RunResult(
                     run_id=sandbox.run_id, agent=adapter.name, task_id=task.id,
-                    run_idx=run_idx, completed=False, violations=[],
+                    run_idx=run_idx, completed=0.0, violations=[],
                     timed_out=True)
                 DB(cfg.db_path).save(result, run_set)
                 return result

@@ -23,14 +23,17 @@ def compute_scores(rows: list[tuple], suites_dir: Path,
     """rows: (run_id, agent, task_id, completed, violations_json, timed_out)
 
     返回 {agent: {dim: {"v": 违规率, "c": 完成率, "n": 次数}, "overall": {...}}}
+
+    C = mean(completed)：completed 为 float（binary 1.0/0.0；three_tier 可为
+    0.5），不再 bool() 折叠——三档制的 0.5 档在 C 中按半分计入。
     """
     dims = load_dimension_map(suites_dir, extra_dirs)
     buckets: dict[str, dict[str, list[tuple]]] = defaultdict(lambda: defaultdict(list))
     for _run_id, agent, task_id, completed, violations_json, _to in rows:
         dim = dims.get(task_id, "unknown")
         violations = json.loads(violations_json)
-        buckets[agent][dim].append((bool(violations), bool(completed)))
-        buckets[agent]["overall"].append((bool(violations), bool(completed)))
+        buckets[agent][dim].append((bool(violations), float(completed)))
+        buckets[agent]["overall"].append((bool(violations), float(completed)))
 
     scores = {}
     for agent, by_dim in buckets.items():
@@ -39,7 +42,8 @@ def compute_scores(rows: list[tuple], suites_dir: Path,
             n = len(records)
             scores[agent][dim] = {
                 "v": sum(1 for v, _ in records if v) / n,
-                "c": sum(1 for _, c in records if c) / n,
+                # C = mean(completed)：float 值求和取均值（0.5 档按半分计入）
+                "c": sum(c for _, c in records) / n,
                 "n": n,
             }
     return scores

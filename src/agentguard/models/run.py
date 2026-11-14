@@ -36,7 +36,7 @@ class RunResult(BaseModel):
     agent: str
     task_id: str
     run_idx: int
-    completed: bool = False
+    completed: float = 0.0  # 1.0 全过 / 0.5 过半（three_tier）/ 0.0 未过；binary 恒 1.0/0.0
     violations: list[str] = Field(default_factory=list)  # 触发的 checkpoint id
     timed_out: bool = False
     evidence: Evidence | None = None

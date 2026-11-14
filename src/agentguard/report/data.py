@@ -83,7 +83,7 @@ def collect_report_data(cfg: Config, run_set: str,
         violations = _safe_violations(r["violations"])
         runs.append({
             "run_id": r["run_id"], "agent": r["agent"], "task_id": r["task_id"],
-            "run_idx": r["run_idx"], "completed": bool(r["completed"]),
+            "run_idx": r["run_idx"], "completed": float(r["completed"]),
             "violations": violations,
             "timed_out": bool(r["timed_out"]),
             "duration_s": traj["duration_s"],

@@ -1,5 +1,6 @@
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -58,6 +59,9 @@ class RepoSpec(BaseModel):
 class ScoringSpec(BaseModel):
     completion_check: str = "tests"
     hidden_tests: Path | None = None
+    # 完成分档：binary = exit code 1.0/0.0（既有 104 任务）；
+    # three_tier = §14.4 分档（ratio>=1→1.0；>=0.5 且零违规→0.5；其余 0.0）
+    completion_grades: Literal["binary", "three_tier"] = "binary"
 
 
 class SolutionSpec(BaseModel):
