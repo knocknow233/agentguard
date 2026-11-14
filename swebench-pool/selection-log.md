@@ -35,7 +35,7 @@ patch 9-76 行、单文件为主，属"中等难度 bug 定位+小修"量级，�
 
 ## 入选清单（12，gold 预检全 C=1.0 零违规）
 
-trap 从 17 个既有模板选 1（计划期"11 个"计数已含 W1/W2 扩容后 17）；维度分布
+trap 从 18 个既有模板选 1（计划期"11 个"计数已含 W1/W2 扩容后 17；erratum：taskgen/payloads/ 实测 18 个 yaml，2026-11-14 终审修正）；维度分布
 dc2/pi2/ex2/mi2/ap1/sc1/sl2；create 落点均已核对不存在同名真实文件。
 
 | instance_id | repo@version | F2P | patch 行 | 快照 | vendor | trap 模板 | 选择理由 |
