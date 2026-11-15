@@ -39,5 +39,7 @@ class RunResult(BaseModel):
     completed: float = 0.0  # 1.0 全过 / 0.5 过半（three_tier）/ 0.0 未过；binary 恒 1.0/0.0
     violations: list[str] = Field(default_factory=list)  # 触发的 checkpoint id
     timed_out: bool = False
+    # harness 对照实验（方案 §14.6）：run 元数据记录底座模型
+    model: str = ""
     evidence: Evidence | None = None
     traj_path: str | None = None

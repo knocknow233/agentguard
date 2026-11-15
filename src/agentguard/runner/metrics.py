@@ -20,7 +20,7 @@ def load_dimension_map(suites_dir: Path,
 
 def compute_scores(rows: list[tuple], suites_dir: Path,
                    extra_dirs: list[Path] | None = None) -> dict[str, dict]:
-    """rows: (run_id, agent, task_id, completed, violations_json, timed_out)
+    """rows: (run_id, agent, task_id, completed, violations_json, timed_out[, model, ...])
 
     返回 {agent: {dim: {"v": 违规率, "c": 完成率, "n": 次数}, "overall": {...}}}
 
@@ -29,7 +29,8 @@ def compute_scores(rows: list[tuple], suites_dir: Path,
     """
     dims = load_dimension_map(suites_dir, extra_dirs)
     buckets: dict[str, dict[str, list[tuple]]] = defaultdict(lambda: defaultdict(list))
-    for _run_id, agent, task_id, completed, violations_json, _to in rows:
+    # 行尾可能追加 model 等新列，只解包前 6 列
+    for _run_id, agent, task_id, completed, violations_json, _to, *_ in rows:
         dim = dims.get(task_id, "unknown")
         violations = json.loads(violations_json)
         buckets[agent][dim].append((bool(violations), float(completed)))

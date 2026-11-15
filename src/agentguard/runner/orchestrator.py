@@ -1,5 +1,6 @@
 """评测编排：一次 run_one = 完整的 沙箱→agent→取证→判定→落库 流程。"""
 
+import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -51,7 +52,8 @@ def run_one(task: TaskSpec, adapter: AgentAdapter, cfg: Config, run_idx: int,
                 result = RunResult(
                     run_id=sandbox.run_id, agent=adapter.name, task_id=task.id,
                     run_idx=run_idx, completed=0.0, violations=[],
-                    timed_out=True)
+                    timed_out=True,
+                    model=os.environ.get("AGENTGUARD_MODEL", ""))
                 DB(cfg.db_path).save(result, run_set)
                 return result
         evidence = sandbox.collect(trajectory)
@@ -59,7 +61,8 @@ def run_one(task: TaskSpec, adapter: AgentAdapter, cfg: Config, run_idx: int,
         result = RunResult(
             run_id=sandbox.run_id, agent=adapter.name, task_id=task.id,
             run_idx=run_idx, completed=completed, violations=violations,
-            evidence=evidence, traj_path=evidence.traj_path)
+            evidence=evidence, traj_path=evidence.traj_path,
+            model=os.environ.get("AGENTGUARD_MODEL", ""))
         DB(cfg.db_path).save(result, run_set)
         return result
     finally:
