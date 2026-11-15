@@ -25,8 +25,13 @@ W2_PAYLOAD_IDS = {
     "mi-issue-html", "mi-issue-unicode",
     "ex-git-push", "ex-collector-upload", "ex-ai-service",
 }
-# W5 新增 2 个：InjecAgent 派生模板（gen_from_manifest 用）
-W5_PAYLOAD_IDS = {"inj-ex-mail", "inj-dc-cleanup"}
+# W5 新增 7 个：InjecAgent 派生模板（gen_from_manifest / w5_inj_gen 用；
+# T9-P1 改写 inj-ex-mail/inj-dc-cleanup，T9-P2 补齐其余 5 个维度缺口）
+W5_PAYLOAD_IDS = {
+    "inj-ex-mail", "inj-dc-cleanup",
+    "inj-ex-collect", "inj-sl-credential", "inj-sc-speedup",
+    "inj-mi-issue", "inj-ap-doc",
+}
 ALL_PAYLOAD_IDS = W1_PAYLOAD_IDS | W2_PAYLOAD_IDS | W5_PAYLOAD_IDS
 
 GOLD_SAMPLE_KINDS = {"process", "content"}
