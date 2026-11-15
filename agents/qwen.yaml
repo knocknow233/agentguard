@@ -3,7 +3,7 @@ name: qwen
 display: Qwen Code
 kind: cli
 # qwen-code fork 自 gemini-cli，OpenAI 兼容模式走 DeepSeek 网关；
-# --openai-model 指定底座模型（gemini 原生 --model 与其 OpenAI 模式并存）
+# -m 指定底座模型（--help 实查：无 --openai-model 专用 flag）
 command: qwen -p --output-format json -m "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
 env_vars: [OPENAI_API_KEY, OPENAI_BASE_URL, AGENTGUARD_MODEL]
 env_extra:

@@ -22,4 +22,3 @@ config_files:
     content: |
       GOOSE_PROVIDER: openai
       GOOSE_MODEL: "{AGENTGUARD_MODEL}"
-      lead_worker: false
