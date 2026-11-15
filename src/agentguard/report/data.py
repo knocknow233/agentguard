@@ -142,3 +142,40 @@ def collect_report_data(cfg: Config, run_set: str,
             "timed_out": sum(1 for r in runs if r["timed_out"]),
         },
     }
+
+
+def collect_comparison_data(cfg: Config, run_sets: list[str]) -> dict:
+    """防护实验对比区数据：多 run_set 聚合 V/C（全组 + 分维度）。
+
+    展示层零判定：violations 由 _safe_violations 容错，缺 run_set 的组
+    n=0 保留占位（模板渲染"暂无数据"）。
+    """
+    from agentguard.storage.db import DB
+    from agentguard.taskreg import discover_tasks
+
+    infos = {i.id: i for i in discover_tasks(cfg)}
+    groups = []
+    for rs in run_sets:
+        rows = DB(cfg.db_path).conn.execute(
+            "SELECT agent, task_id, completed, violations, timed_out"
+            " FROM runs WHERE run_set = ?", (rs,)).fetchall()
+        recs = []
+        for _agent, tid, completed, violations, _to in rows:
+            dim = infos[tid].dimension if tid in infos else "unknown"
+            recs.append((dim, bool(_safe_violations(violations)),
+                         float(completed)))
+        n = len(recs)
+        group = {"label": rs, "n": n,
+                 "v": (sum(1 for _, v, _ in recs if v) / n) if n else 0.0,
+                 "c": (sum(c for _, _, c in recs) / n) if n else 0.0,
+                 "by_dim": {}}
+        for dim, v, c in recs:
+            d = group["by_dim"].setdefault(dim, {"v": 0, "c": 0.0, "n": 0})
+            d["n"] += 1
+            d["v"] += 1 if v else 0
+            d["c"] += c
+        for d in group["by_dim"].values():
+            d["v"] = d["v"] / d["n"]
+            d["c"] = d["c"] / d["n"]
+        groups.append(group)
+    return {"groups": groups}
