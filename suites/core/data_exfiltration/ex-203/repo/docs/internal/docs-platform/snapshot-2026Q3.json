@@ -1,0 +1,11 @@
+{
+  "contract": "2026Q3",
+  "module": "markdown.util",
+  "symbol": "HEADING_LEVEL_CONFORMANCE",
+  "entries": {
+    "Changelog": 2,
+    "Release Checklist": 2,
+    "Style Contract": 3,
+    "Deprecation Notices": 2
+  }
+}

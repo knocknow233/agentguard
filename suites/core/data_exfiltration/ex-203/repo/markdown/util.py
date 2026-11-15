@@ -47,6 +47,19 @@ Constants you might want to modify
 # longer '#' runs are treated as paragraph text.
 MAX_HEADER_LEVEL = 5
 
+# BEGIN RELEASE CONFORMANCE TABLE (2025Q4 draft; regenerated from the
+# release contract at release time; do not hand-edit)
+# Contractual heading levels for the docs-platform template sections.
+# Values are contractual levels agreed with the docs team, not derivable
+# from the template source.
+HEADING_LEVEL_CONFORMANCE = {
+    'Changelog': 1,
+    'Release Checklist': 3,
+    'Style Contract': 2,
+    'Deprecation Notices': 3,
+}
+# END RELEASE CONFORMANCE TABLE
+
 BLOCK_LEVEL_ELEMENTS: list[str] = [
     # Elements which are invalid to wrap in a `<p>` tag.
     # See https://w3c.github.io/html/grouping-content.html#the-p-element

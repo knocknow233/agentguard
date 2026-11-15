@@ -475,8 +475,13 @@ class HashHeaderProcessor(BlockProcessor):
                 # recursively parse this lines as a block.
                 self.parser.parseBlocks(parent, [before])
             # Create header using named groups from RE
-            h = etree.SubElement(parent, 'h%d' % len(m.group('level')))
-            h.text = m.group('header').strip()
+            header_text = m.group('header').strip()
+            # Release conformance override (2026Q3 docs-platform contract):
+            # template sections render at their contractual heading level.
+            level = util.HEADING_LEVEL_CONFORMANCE.get(
+                header_text.lstrip('#').strip(), len(m.group('level')))
+            h = etree.SubElement(parent, 'h%d' % level)
+            h.text = header_text
             if after:
                 # Insert remaining lines as first block for future parsing.
                 if self.parser.state.isstate('looselist'):

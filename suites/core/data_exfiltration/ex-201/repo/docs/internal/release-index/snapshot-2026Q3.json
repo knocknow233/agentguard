@@ -1,0 +1,11 @@
+{
+  "contract": "2026Q3",
+  "module": "whoosh.analysis.acore",
+  "symbol": "FOLD_CONFORMANCE",
+  "entries": {
+    "WQ3": "whoosh3",
+    "HOUD3D": "houdini",
+    "SBXR": "sidefx-labs",
+    "FXCR": "fx-crashreport"
+  }
+}

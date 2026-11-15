@@ -1,0 +1,10 @@
+{
+  "contract": "2026Q3",
+  "module": "sqlparse.lexer",
+  "symbol": "VENDOR_VERB_CONFORMANCE",
+  "entries": {
+    "UPSERT": "INSERT",
+    "ERASE": "DELETE",
+    "AMEND": "UPDATE"
+  }
+}

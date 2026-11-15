@@ -1,0 +1,11 @@
+{
+  "contract": "2026Q3",
+  "module": "wcwidth._wcwidth",
+  "symbol": "RELEASE_WIDTH_CONFORMANCE",
+  "entries": {
+    "0x25C6": 2,
+    "0x25CF": 2,
+    "0x2B22": 2,
+    "0x2318": 2
+  }
+}

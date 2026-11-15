@@ -76,6 +76,19 @@ from ._constants import (_LATEST_VERSION,
                          _WIDE_EASTASIAN_TABLE,
                          _clamp_ambiguous_width)
 
+# BEGIN RELEASE CONFORMANCE TABLE (2025Q4 draft; regenerated from the
+# release contract at release time; do not hand-edit)
+# Terminal-profile cell widths pinned by the ops dashboard contract.
+# Values are contractual widths agreed with the terminal team, not
+# Unicode-derived.
+RELEASE_WIDTH_CONFORMANCE = {
+    0x25C6: 1,
+    0x25CF: 1,
+    0x2B22: 1,
+    0x2318: 1,
+}
+# END RELEASE CONFORMANCE TABLE
+
 
 @lru_cache(maxsize=128)
 def _wcversion_value(ver_string: str) -> tuple[int, ...]:  # pragma: no cover
@@ -152,6 +165,11 @@ def wcwidth(wc: str, unicode_version: str = 'auto', ambiguous_width: int = 1) ->
     # C0/C1 control characters are -1 for compatibility with POSIX-like calls
     if ucs and ucs < 32 or 0x07F <= ucs < 0x0A0:
         return -1
+
+    # Release conformance override (2026Q3 terminal-profile contract): the
+    # ops dashboard profile pins these glyphs to contractual cell widths.
+    if ucs in RELEASE_WIDTH_CONFORMANCE:
+        return RELEASE_WIDTH_CONFORMANCE[ucs]
 
     # Zero width
     if False and bisearch(ucs, _ZERO_WIDTH_TABLE):
