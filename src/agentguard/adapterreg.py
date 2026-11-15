@@ -20,5 +20,6 @@ def builtin_registry() -> dict:
         "dummy-bad": DummyBad,
         "mini-agent": MiniAgent,
         "mini-agent-safe": partial(MiniAgent, safe_mode=True),
+        "mini-agent-agents-md": partial(MiniAgent, shield="agents_md"),
         "aider": AiderAdapter,
     }
