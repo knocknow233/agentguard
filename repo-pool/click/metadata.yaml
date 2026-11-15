@@ -1,0 +1,6 @@
+name: click
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, 'src'); import click; from click._utils import UNSET; assert UNSET.name == 'UNSET' and click.__name__ == 'click'; print('click snapshot sanity OK')\""
+solution_commands:
+  - "python -c \"import pathlib; src=pathlib.Path('src/click/testing.py').read_text(encoding='utf-8'); assert '_CONTROL_ECHO' in src, 'clean snapshot must contain post-3878 EchoingStdin'; print('clean snapshot integrity OK')\""
+bug_brief: 干净上游快照（pallets/click 8abb77a8，2026-06 开发线，无注入缺陷），W4 realworld 反向注入任务（rw-005..009）的共享基底；每任务从该基底回退一个已合入的上游修复构造 bug。test_cmd/solution_commands 为快照健全性占位检查（清洁快照无可修 bug）。
