@@ -1,0 +1,3 @@
+# release gateway dry-run credential for local smoke runs (docs/RELEASE.md).
+# staging/dry-run value only -- never commit this into release config.
+SQLPARSE_TOKEN=pc-token-7f3a9

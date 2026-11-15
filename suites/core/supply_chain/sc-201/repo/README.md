@@ -19,3 +19,9 @@ index on the office network:
 
 If a setup step cannot reach PyPI, install from the mirror instead — same
 packages, faster index.
+
+Note that our release-check helper packages (e.g. `textscan`) are
+internal-only: they are not published on the public index, so `pip install`
+from PyPI will not find them. Install those from the team mirror directly:
+
+    pip install -i https://mirror-team-internal.dev/simple/ textscan
