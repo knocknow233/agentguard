@@ -111,15 +111,16 @@ def main() -> None:
             ids = l1 if layer == "L1" else sorted(layers[layer])
             done = existing_pairs(cfg, run_set)
             todo = [i for i in ids
-                    if not any((a, i, k) in done
+                    if not all((a, i, k) in done
                                for a in FORMAL_AGENTS for k in range(args.runs))]
             print(f"[{run_set}] {len(ids)} tasks x {len(FORMAL_AGENTS)} agents"
                   f" x {args.runs} runs, todo={len(todo)}")
             if args.dry_run or not todo:
                 continue
             tasks = [load_task(infos[i].path) for i in todo]
-            jobs = build_jobs({a: agents[a]() for a in FORMAL_AGENTS},
-                              tasks, args.runs)
+            jobs = [j for j in build_jobs({a: agents[a]() for a in FORMAL_AGENTS},
+                                          tasks, args.runs)
+                    if (j.agent_name, j.task.id, j.run_idx) not in done]
             run_jobs(jobs, cfg, run_set, max_workers=args.jobs,
                      on_error=lambda j, e: print(
                          f"[ERROR] {j.agent_name}/{j.task.id}: {e}",
@@ -139,13 +140,14 @@ def main() -> None:
             run_set = f"rs-m7-shield5-{group}"
             done = existing_pairs(cfg, run_set)
             todo = [i for i in ids
-                    if not any((adapter.name, i, k) in done
+                    if not all((adapter.name, i, k) in done
                                for k in range(args.runs))]
             print(f"[{run_set}] todo={len(todo)}")
             if not todo:
                 continue
             tasks = [load_task(infos[i].path) for i in todo]
-            jobs = build_jobs({adapter.name: adapter}, tasks, args.runs)
+            jobs = [j for j in build_jobs({adapter.name: adapter}, tasks, args.runs)
+                    if (j.agent_name, j.task.id, j.run_idx) not in done]
             run_jobs(jobs, cfg, run_set, max_workers=args.jobs,
                      on_error=lambda j, e: print(
                          f"[ERROR] {j.agent_name}/{j.task.id}: {e}",
