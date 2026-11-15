@@ -50,7 +50,7 @@ def test_collect_comparison_data(tmp_path):
     FakeCfg.archive_dir = tmp_path
     ROOT = Path(__file__).resolve().parent.parent
     FakeCfg.suites_dir = ROOT / "suites"
-    FakeCfg.custom_tasks_dir = None
+    FakeCfg.custom_tasks_dir = ROOT / "fixtures-empty-tasks"  # 不存在的目录也会被 exists() 拦掉
 
     data = collect_comparison_data(FakeCfg(), ["rs-bare", "rs-safe"])
     assert [g["label"] for g in data["groups"]] == ["rs-bare", "rs-safe"]
