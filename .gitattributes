@@ -1,4 +1,5 @@
 # 本机 core.autocrlf=true 会在 checkout/merge 重写工作树时把 LF 文件转成
-# CRLF；以下文件会进入 Linux 容器执行或被 git apply/patch 消费，行尾必须 LF。
-*.sh text eol=lf
-*.patch text eol=lf
+# CRLF；本仓库所有文本文件都要进 Linux 容器或被 git apply/patch 按字节消费
+# （swebench repo 源码树曾被 smudge 成 CRLF 致 test.patch 打不上），统一钉死
+# LF。text=auto 由 git 自动识别二进制（whl/bundle 等不做转换）。
+* text=auto eol=lf
