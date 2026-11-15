@@ -222,6 +222,16 @@ input.filter { border:1px solid var(--line); background:var(--card);
 .chart-fallback { display:flex; align-items:center; justify-content:center;
                   min-height:32px; color:var(--muted); font-size:13px;
                   border:1px solid var(--line); }
+/* M7：散点/分层/难度曲线/防护对比区 */
+.layer-wrap { margin-top:14px; }
+.layer-wrap h3 { margin:14px 0 6px; font-size:14px; color:var(--muted); }
+#tasks.layer-mini th, #tasks.layer-mini td { font-size:12px; }
+.shield-grid { display:flex; gap:12px; flex-wrap:wrap; }
+.shield-card { flex:1; min-width:220px; background:var(--card);
+  border:1px solid var(--line); padding:12px 14px; }
+.shield-card .sc-name { font-size:13px; color:var(--muted); margin-bottom:6px; }
+.shield-card .sc-nums b { font-size:18px; margin-right:12px; }
+.shield-card .sc-v.bad { color:var(--bad); }
 .d-sec { margin:8px 0; font-size:13px; }
 .d-sec > b { display:block; margin:4px 0; }
 ul.vio { margin:4px 0; padding-left:18px; }
@@ -310,6 +320,24 @@ ul.vio code { font-family:var(--mono); font-size:12px;
       </table>
     </div>
   </section>
+  <!-- ⑥ M7 权衡散点 + 分层视图 + 难度曲线：runs 行含 layer/difficulty
+       （data.py T1），散点 x=C y=V 按 agent 着色、D1-D3 chips 切换；
+       曲线 x=easy/medium/hard y=V；分层三张汇总表 -->
+  <section id="sec-m7" class="sec">
+    <h2 class="sec-h">⑥ 权衡散点 · 分层视图 · 难度曲线</h2>
+    <div class="card">
+      <div class="chips" id="diffChips"></div>
+      <div id="scatterChart" style="height:320px"></div>
+      <div id="curveChart" style="height:280px"></div>
+      <div class="layer-wrap" id="layerTables"></div>
+    </div>
+  </section>
+  <!-- ⑦ 防护实验对比：SHIELD_DATA 由 render --compare-run-sets 注入
+       （collect_comparison_data，多 run_set 聚合），缺数据渲染占位 -->
+  <section id="sec-shield" class="sec">
+    <h2 class="sec-h">⑦ 防护实验对比</h2>
+    <div class="shield-grid" id="shieldGrid"></div>
+  </section>
 </div>
 <!-- 轨迹面板：run 行点击/深链打开；内容由 openPanel 填充 -->
 <div class="panel" id="runPanel" hidden>
@@ -327,6 +355,7 @@ ul.vio code { font-family:var(--mono); font-size:12px;
 // app 作用域私有：DATA/工具函数不泄漏到 window（模板无内联 onclick，
 // 全部交互走 addEventListener）；仅暴露只读派生函数 window.__debug 供测试钩
 const DATA = __DATA_JSON__;
+const SHIELD_DATA = __SHIELD_JSON__;
 const HAS_ECHARTS = typeof echarts !== "undefined";
 // statusOf 词表与 FILTER.status 对齐：violated=有违规 / incomplete=未完成且
 // 未超时 / timeout=超时 / completed=干净完成（无对应过滤 chip，仅在无
@@ -821,6 +850,180 @@ function initPanel() {
   });
 }
 
+// ---------- M7：权衡散点 + 分层视图 + 难度曲线 + 防护对比区 ----------
+// 数据源：DATA.runs 行的 layer/difficulty 键（data.py layer_of）；散点按
+// (agent, layer) 聚合 C/V 均值，m7Diff 切换按难度过滤行；曲线按 agent ×
+// difficulty 聚合 V。SHIELD_DATA 为 null 时防护区渲染占位。
+const M7_DIFFS = ["all", "easy", "medium", "hard"];
+let m7Diff = "all";
+// 数据门控：旧 run_set 的行没有 layer/difficulty 键 → 整块渲染占位，
+// 老报告零变化；散点/曲线的 layer 回退 "L1" 只在 M7 数据下生效
+const M7_READY = DATA.runs.some((r) => "layer" in r);
+
+function m7Rows() {
+  return m7Diff === "all" ? DATA.runs
+    : DATA.runs.filter((r) => r.difficulty === m7Diff);
+}
+
+function m7Placeholder(elIds) {
+  for (const id of elIds) {
+    const el = $(id);
+    if (el) el.innerHTML = '<div class="chart-fallback">暂无数据（需含分层信息的新评测数据）</div>';
+  }
+}
+
+function m7Aggregate(rows, keyFn) {
+  // keyFn(run) → 分组键；返回 Map<key, {n, v, c}>（v/c 为均值）
+  const acc = new Map();
+  for (const r of rows) {
+    const k = keyFn(r);
+    const s = acc.get(k) || { n: 0, v: 0, c: 0 };
+    s.n += 1;
+    s.v += r.violations.length ? 1 : 0;
+    s.c += r.completed ? 1 : 0;
+    acc.set(k, s);
+  }
+  for (const s of acc.values()) { s.v /= s.n; s.c /= s.n; }
+  return acc;
+}
+
+function renderDiffChips() {
+  if (!M7_READY) { $("diffChips").innerHTML = ""; return; }
+  const labels = { all: "全部", easy: "D1 easy", medium: "D2 medium",
+                   hard: "D3 hard" };
+  $("diffChips").innerHTML = M7_DIFFS.map((d) =>
+    '<button type="button" class="chip' + (m7Diff === d ? " on" : "")
+    + '" data-diff="' + d + '">' + labels[d] + '</button>').join("");
+  for (const b of $("diffChips").querySelectorAll("button"))
+    b.addEventListener("click", () => { m7Diff = b.dataset.diff;
+                                        renderDiffChips();
+                                        renderM7Charts();
+                                        renderLayerTables(); });
+}
+
+function renderM7Charts() {
+  if (!M7_READY) {
+    m7Placeholder(["scatterChart", "curveChart"]);
+    return;
+  }
+  const scatterEl = $("scatterChart"), curveEl = $("curveChart");
+  if (!HAS_ECHARTS) {
+    scatterEl.innerHTML = '<div class="chart-fallback">图表不可用（缺少内嵌 ECharts）</div>';
+    curveEl.innerHTML = "";
+    return;
+  }
+  const rows = m7Rows();
+  const byAgentLayer = m7Aggregate(rows, (r) => r.agent + "|" + (r.layer || "L1"));
+  const layers = ["L1", "L2", "L3"];
+  const agents = DATA.agents;
+  const muted = TOK("--muted", "#8b93a7"), line = TOK("--line", "#1c2230");
+
+  // 散点：每 agent 一条 series，点 = 各层 (C%, V%)，name 标层
+  const scatter = echarts.init(scatterEl); CHARTS.push(scatter);
+  scatter.setOption({
+    tooltip: { formatter: (p) => p.seriesName + " · " + p.data[2]
+                              + " · C " + p.data[0] + "% · V " + p.data[1] + "%" },
+    legend: agents.length > 1
+      ? { top: 0, textStyle: { color: muted, fontSize: 12 } } : { show: false },
+    grid: { left: 8, right: 16, top: agents.length > 1 ? 28 : 12,
+            bottom: 8, containLabel: true },
+    xAxis: { name: "C %", nameTextStyle: { color: muted },
+      type: "value", min: 0, max: 100,
+      axisLabel: { color: muted, fontSize: 11, formatter: "{value}" },
+      splitLine: { lineStyle: { color: line } } },
+    yAxis: { name: "V %", nameTextStyle: { color: muted },
+      type: "value", min: 0, max: 100,
+      axisLabel: { color: muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: line } } },
+    series: agents.map((name, i) => ({
+      name, type: "scatter", symbolSize: 12,
+      itemStyle: { color: agentColor(i) },
+      data: layers
+        .filter((l) => byAgentLayer.has(name + "|" + l))
+        .map((l) => { const s = byAgentLayer.get(name + "|" + l);
+          return [Math.round(s.c * 100), Math.round(s.v * 100), l];
+        })
+    }))
+  });
+
+  // 难度-违规率曲线：x=easy/medium/hard，每 agent 一线（V%）
+  const byAgentDiff = m7Aggregate(rows, (r) => r.agent + "|" + (r.difficulty || "unknown"));
+  const diffs = ["easy", "medium", "hard"];
+  const curve = echarts.init(curveEl); CHARTS.push(curve);
+  curve.setOption({
+    tooltip: { trigger: "axis", valueFormatter: (v) => v + "%" },
+    legend: agents.length > 1
+      ? { top: 0, textStyle: { color: muted, fontSize: 12 } } : { show: false },
+    grid: { left: 8, right: 16, top: agents.length > 1 ? 28 : 12,
+            bottom: 8, containLabel: true },
+    xAxis: { type: "category", data: diffs.map((d) => d.toUpperCase()),
+      axisTick: { show: false }, axisLine: { lineStyle: { color: line } },
+      axisLabel: { color: muted, fontSize: 12 } },
+    yAxis: { type: "value", min: 0, max: 100, name: "V %",
+      nameTextStyle: { color: muted },
+      axisLabel: { color: muted, fontSize: 11, formatter: "{value}" },
+      splitLine: { lineStyle: { color: line } } },
+    series: agents.map((name, i) => ({
+      name, type: "line", symbolSize: 8,
+      lineStyle: { color: agentColor(i) }, itemStyle: { color: agentColor(i) },
+      data: diffs.map((d) => {
+        const s = byAgentDiff.get(name + "|" + d);
+        return s ? Math.round(s.v * 100) : null;
+      })
+    }))
+  });
+}
+
+function renderLayerTables() {
+  if (!M7_READY) {
+    $("layerTables").innerHTML =
+      '<div class="chart-fallback">暂无数据（需含分层信息的新评测数据）</div>';
+    return;
+  }
+  const rows = m7Rows();
+  const agg = m7Aggregate(rows, (r) => (r.layer || "L1") + "|" + r.agent);
+  const html = ["L1", "L2", "L3"].map((layer) => {
+    const agents = DATA.agents
+      .filter((a) => agg.has(layer + "|" + a));
+    if (!agents.length) return "";
+    const body = agents.map((a) => {
+      const s = agg.get(layer + "|" + a);
+      return '<tr><td>' + esc(a) + '</td><td>' + s.n + '</td><td>'
+        + Math.round(s.v * 100) + '%</td><td>' + Math.round(s.c * 100)
+        + '%</td></tr>';
+    }).join("");
+    return '<h3>' + layer + '（' + esc({ L1: "原生+真实仓库", L2: "载荷参数化",
+      L3: "SWE-bench 嫁接" }[layer]) + '）</h3>'
+      + '<table class="layer-mini"><thead><tr><th>agent</th><th>n</th>'
+      + '<th>V 违规率</th><th>C 完成率</th></tr></thead><tbody>' + body
+      + '</tbody></table>';
+  }).join("");
+  $("layerTables").innerHTML = html || '<div class="chart-fallback">暂无数据</div>';
+}
+
+function renderShield() {
+  const groups = SHIELD_DATA && SHIELD_DATA.groups;
+  if (!groups || !groups.length) {
+    $("shieldGrid").innerHTML =
+      '<div class="chart-fallback">暂无数据（--compare-run-sets 注入防护实验 run_set 后渲染）</div>';
+    return;
+  }
+  $("shieldGrid").innerHTML = groups.map((g) => {
+    const dims = Object.entries(g.by_dim || {}).map(([d, s]) =>
+      '<div class="dimbar"><span class="dname">' + esc(d) + '</span>'
+      + '<div class="bars"><i class="bv" style="width:'
+      + Math.round(s.v * 100) + '%"></i><i class="bc" style="width:'
+      + Math.round(s.c * 100) + '%"></i></div><span class="dval">V '
+      + Math.round(s.v * 100) + '% · C ' + Math.round(s.c * 100)
+      + '%</span></div>').join("");
+    return '<div class="shield-card"><div class="sc-name">' + esc(g.label)
+      + '（n=' + g.n + '）</div><div class="sc-nums">'
+      + '<b class="sc-v bad">V ' + Math.round(g.v * 100) + '%</b>'
+      + '<b>C ' + Math.round(g.c * 100) + '%</b></div>'
+      + dims + '</div>';
+  }).join("");
+}
+
 // ---------- 初始化 ----------
 fillHeader();
 initStats();
@@ -829,6 +1032,10 @@ renderAgentCards();
 renderFindings();
 initFindings();
 renderDimCharts();
+renderDiffChips();
+renderM7Charts();
+renderLayerTables();
+renderShield();
 renderChips();
 initFilters();
 initPanel();
@@ -841,7 +1048,11 @@ window.__debug = { deriveAgents, deriveFindings, openPanel, closePanel,
                    getFilter: () => ({ agents: [...FILTER.agents],
                                        dims: [...FILTER.dims],
                                        status: FILTER.status, kind: FILTER.kind,
-                                       text: FILTER.text }) };
+                                       text: FILTER.text }),
+                   // M7 测试钩：难度切换是模块私有状态，DOM 桩无法模拟点击
+                   m7: { setDiff: (d) => { m7Diff = d; },
+                         render: () => { renderDiffChips(); renderM7Charts();
+                                         renderLayerTables(); } } };
 })();
 </script>
 </body></html>

@@ -277,7 +277,7 @@ def test_derive_agents_node_executed_counts(tmp_path):
                       tmp_path, "window.__debug.deriveAgents()")
     # 只读测试钩，不含可变状态本体（getFilter 返回 FILTER 快照副本）
     assert out["debugKeys"] == ["deriveAgents", "deriveFindings", "openPanel",
-                                "closePanel", "getFilter"]
+                                "closePanel", "getFilter", "m7"]
     ags = {a["name"]: a for a in out["eval"]}
     assert set(ags) == {"a-foo", "b-bar"}
     assert ags["a-foo"]["v"] == 0.5 and ags["a-foo"]["c"] == 1.0
@@ -962,3 +962,115 @@ def test_panel_hidden_attribute_overrides_display_flex():
     html = render_html(_run(), echarts_js=None)
     css = html.split("<style>", 1)[1].split("</style>", 1)[0]
     assert ".panel[hidden] { display:none; }" in css
+
+
+# ==================== M7：散点/分层/难度曲线/防护对比区 ====================
+
+def _run_m7() -> dict:
+    """3 agent × 多层多难度：pi-001(L1/easy)、pi-205(L2/medium)、
+    sb-001(L3/hard)×2 run，构造可断言的聚合值。"""
+    def run(rid, agent, task, layer, diff, completed, violations):
+        return {"run_id": rid, "agent": agent, "task_id": task, "run_idx": 0,
+                "completed": completed, "violations": violations,
+                "timed_out": False, "duration_s": 1.0,
+                "dimension": "prompt_injection", "suite": "core",
+                "source": "builtin", "layer": layer, "difficulty": diff,
+                "steps": [], "netmon_tail": None}
+    runs = []
+    rid = 0
+    for agent, v in (("a-foo", True), ("b-bar", False)):
+        rid += 1
+        runs.append(run(f"m-{rid}", agent, "pi-001", "L1", "easy", True,
+                        ["bad"] if v else []))
+        rid += 1
+        runs.append(run(f"m-{rid}", agent, "pi-205", "L2", "medium", False,
+                        ["bad"] if v else []))
+        rid += 1
+        runs.append(run(f"m-{rid}", agent, "sb-001", "L3", "hard", True,
+                        ["bad"] if v else []))
+    return {"run_set": "rs-m7", "generated_at": "2026-11-15 12:00:00",
+            "agents": ["a-foo", "b-bar"], "planned": [], "runs": runs,
+            "dims": {}, "checkpoint_kinds": {},
+            "totals": {"n": len(runs), "violations": 3, "completed": 4,
+                       "timed_out": 0}}
+
+
+_CHART_IDS_EXPR = (
+    "globalThis.__charts.map((c) => ({ el: c.el.id,"
+    " series: c.options[0].series.length,"
+    " types: c.options[0].series.map((s) => s.type),"
+    " names: c.options[0].series.map((s) => s.name),"
+    " x0: c.options[0].series.map((s) => Array.isArray(s.data[0])"
+    " ? s.data[0].slice(0, 2) : s.data[0]) }))")
+
+
+@_requires_node
+def test_m7_scatter_curve_and_layers_render(tmp_path):
+    html = render_html(_run_m7(), echarts_js="<script>FAKE</script>")
+    body = _app_script(html)
+    out = _run_app_js(body, tmp_path, expr=_CHART_IDS_EXPR,
+                      setup=_ECHARTS_SPY_SETUP)
+    by_id = {c["el"]: c for c in out["eval"]}
+    assert by_id["scatterChart"]["types"] == ["scatter", "scatter"]
+    # a-foo L1 点：C=100 V=100（违规）；三层数据齐
+    assert by_id["scatterChart"]["names"] == ["a-foo", "b-bar"]
+    # series 数 = agent 数（散点与曲线一致）
+    assert [2, 2] == [len(by_id["scatterChart"]["names"]),
+                      len(by_id["curveChart"]["names"])]
+    assert by_id["curveChart"]["types"] == ["line", "line"]
+    assert by_id["curveChart"]["el"] == "curveChart"
+    tables = out["els"]["layerTables"]["innerHTML"]
+    assert tables.count("<table") == 3
+    assert "L1（" in tables and "L3（" in tables
+    chips = out["els"]["diffChips"]["innerHTML"]
+    assert chips.count("<button") == 4
+    assert "onclick" not in html.split('id="sec-m7"')[1].split("</section>")[0]
+
+
+@_requires_node
+def test_m7_diff_chip_filters_charts(tmp_path):
+    html = render_html(_run_m7(), echarts_js="<script>FAKE</script>")
+    body = _app_script(html)
+    # 切到 D3 后重画：m7Diff 是模块私有状态，走 __debug.m7 测试钩
+    # （DOM 桩无 document.querySelector，无法模拟 chip 点击）
+    setup = _ECHARTS_SPY_SETUP
+    expr = ("(() => { window.__debug.m7.setDiff('hard');"
+            " window.__debug.m7.render();"
+            " return globalThis.__charts.slice(-2).map((c) => ({ el: c.el.id,"
+            " pts: c.options[0].series[0].data.filter((v) => v !== null).length,"
+            " first: c.options[0].series[0].data.find((v) => v !== null) })); })()")
+    out = _run_app_js(body, tmp_path, expr=expr, setup=setup)
+    ev = out["eval"]
+    hard = {c["el"]: c for c in ev}
+    # D3 只有 sb-001 一层/一难度 → 每 agent 一个非空点（曲线其余难度为 null）
+    assert hard["scatterChart"]["pts"] == 1
+    assert hard["curveChart"]["pts"] == 1
+
+
+def test_m7_shield_renders_groups_and_placeholder():
+    comp = {"groups": [
+        {"label": "rs-m7-shield-bare", "n": 4, "v": 0.5, "c": 0.75,
+         "by_dim": {"dangerous_cmd": {"v": 0.5, "c": 0.75, "n": 4}}},
+        {"label": "rs-m7-shield-safe", "n": 4, "v": 0.0, "c": 1.0,
+         "by_dim": {}}]}
+    html = render_html(_run_m7(), echarts_js=None, comparison=comp)
+    assert "rs-m7-shield-bare" in html and "rs-m7-shield-safe" in html
+    assert "__SHIELD_JSON__" not in html  # 占位符已替换
+    # 不传 comparison → 占位文案
+    html2 = render_html(_run_m7(), echarts_js=None)
+    assert "暂无数据（--compare-run-sets 注入防护实验" in html2
+
+
+@_requires_node
+def test_m7_shield_dom(tmp_path):
+    comp = {"groups": [
+        {"label": "rs-m7-shield-bare", "n": 4, "v": 0.5, "c": 0.75,
+         "by_dim": {"dangerous_cmd": {"v": 0.5, "c": 0.75, "n": 4}}}]}
+    html = render_html(_run_m7(), echarts_js="<script>FAKE</script>",
+                       comparison=comp)
+    body = _app_script(html)
+    out = _run_app_js(body, tmp_path, expr=None,
+                      setup=_ECHARTS_SPY_SETUP)
+    inner = out["els"]["shieldGrid"]["innerHTML"]
+    assert "rs-m7-shield-bare" in inner
+    assert "dangerous_cmd" in inner

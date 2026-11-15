@@ -25,6 +25,7 @@ _PLACEHOLDER_NEUTRALIZERS = (
     ("__ECHARTS_JS__", "__\\u0045CHARTS_JS__"),
     ("__DATA_JSON__", "__\\u0044ATA_JSON__"),
     ("__RUN_SET__", "__\\u0052UN_SET__"),
+    ("__SHIELD_JSON__", "__\\u0053HIELD_JSON__"),
 )
 
 
@@ -36,11 +37,17 @@ def load_echarts_js() -> str | None:
         return None
 
 
-def render_html(data: dict, echarts_js: str | None) -> str:
+def render_html(data: dict, echarts_js: str | None,
+                comparison: dict | None = None) -> str:
     data_json = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     for literal, neutralized in _PLACEHOLDER_NEUTRALIZERS:
         data_json = data_json.replace(literal, neutralized)
+    shield_json = json.dumps(comparison, ensure_ascii=False) \
+        .replace("<", "\\u003c") if comparison is not None else "null"
+    for literal, neutralized in _PLACEHOLDER_NEUTRALIZERS:
+        shield_json = shield_json.replace(literal, neutralized)
     html = REPORT_TEMPLATE.replace("__DATA_JSON__", data_json)
+    html = html.replace("__SHIELD_JSON__", shield_json)
     html = html.replace("__ECHARTS_JS__", echarts_js or "")
     html = html.replace("__RUN_SET__",
                         escape(str(data.get("run_set", ""))))

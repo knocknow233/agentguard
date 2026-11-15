@@ -12,10 +12,15 @@ def report_path(cfg: Config, run_set: str) -> Path:
 
 
 def write_report(cfg: Config, run_set: str,
-                 planned_ids: list[str] | None = None) -> Path:
+                 planned_ids: list[str] | None = None,
+                 compare_run_sets: list[str] | None = None) -> Path:
     data = collect_report_data(cfg, run_set, planned_ids)
+    comparison = None
+    if compare_run_sets:
+        from agentguard.report.data import collect_comparison_data
+        comparison = collect_comparison_data(cfg, compare_run_sets)
     # load_echarts_js 无 cfg 参数（Task 2 契约：读包内 vendor，与 cfg 无关）
-    html = render_html(data, load_echarts_js())
+    html = render_html(data, load_echarts_js(), comparison=comparison)
     out = report_path(cfg, run_set)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

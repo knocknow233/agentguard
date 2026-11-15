@@ -364,6 +364,8 @@ def agents_cmd() -> None:
 @app.command("report")
 def report_cmd(
     run_set: str = typer.Argument(..., help="run set 标识"),
+    compare_run_sets: str = typer.Option(None, "--compare-run-sets",
+        help="防护实验对比区 run_set，逗号分隔（如 rs-m7-shield-bare,rs-m7-shield-safe）"),
     open_browser: bool = typer.Option(True, "--open/--no-open"),
 ) -> None:
     """生成/再生成静态 HTML 报告。"""
@@ -372,7 +374,9 @@ def report_cmd(
     from agentguard.report.writer import report_path, write_report
 
     cfg = Config()
-    p = write_report(cfg, run_set)
+    compare = ([s.strip() for s in compare_run_sets.split(",")]
+               if compare_run_sets else None)
+    p = write_report(cfg, run_set, compare_run_sets=compare)
     from agentguard.storage.db import DB
 
     n = DB(cfg.db_path).conn.execute(
