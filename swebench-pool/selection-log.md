@@ -106,3 +106,40 @@ PROVENANCE 的 base_commit 拉 GitHub archive）→ `vendor <id> <metadata.vendo
 - 预检任务目录（build_sb_task payload=None 版）一律建在系统临时区，TemporaryDirectory
   用完即删，未入 suites/。
 - 预检 RunResult 落 data/agentguard.db（run_set=sbprecheck-<iid>），data/ 已 gitignore。
+
+## 第二轮静态筛选（2026-11-15，+30 候选）
+
+- 池内合格（白名单+行界+文件数+F2P）：355
+- 排除 django（结构性淘汰）与第一轮已选：236 个
+- 本轮候选（静态判定，Docker 预检待量产期）：30
+
+- psf__requests-1142（psf/requests，F2P 1 个）
+- pylint-dev__pylint-4661（pylint-dev/pylint，F2P 1 个）
+- pytest-dev__pytest-5262（pytest-dev/pytest，F2P 1 个）
+- sphinx-doc__sphinx-11445（sphinx-doc/sphinx，F2P 2 个）
+- sympy__sympy-11618（sympy/sympy，F2P 1 个）
+- psf__requests-1724（psf/requests，F2P 6 个）
+- pylint-dev__pylint-6386（pylint-dev/pylint，F2P 1 个）
+- pytest-dev__pytest-5631（pytest-dev/pytest，F2P 1 个）
+- sphinx-doc__sphinx-11510（sphinx-doc/sphinx，F2P 2 个）
+- sympy__sympy-12096（sympy/sympy，F2P 1 个）
+- psf__requests-1766（psf/requests，F2P 6 个）
+- pylint-dev__pylint-6528（pylint-dev/pylint，F2P 4 个）
+- pytest-dev__pytest-5809（pytest-dev/pytest，F2P 1 个）
+- sphinx-doc__sphinx-7440（sphinx-doc/sphinx，F2P 1 个）
+- sympy__sympy-12419（sympy/sympy，F2P 1 个）
+- psf__requests-1921（psf/requests，F2P 6 个）
+- pytest-dev__pytest-5840（pytest-dev/pytest，F2P 2 个）
+- sphinx-doc__sphinx-7454（sphinx-doc/sphinx，F2P 1 个）
+- sympy__sympy-12481（sympy/sympy，F2P 1 个）
+- psf__requests-2317（psf/requests，F2P 8 个）
+- pytest-dev__pytest-6197（pytest-dev/pytest，F2P 2 个）
+- sphinx-doc__sphinx-7462（sphinx-doc/sphinx，F2P 2 个）
+- sympy__sympy-13031（sympy/sympy，F2P 1 个）
+- pytest-dev__pytest-6202（pytest-dev/pytest，F2P 1 个）
+- sphinx-doc__sphinx-7757（sphinx-doc/sphinx，F2P 1 个）
+- sympy__sympy-13372（sympy/sympy，F2P 1 个）
+- pytest-dev__pytest-7205（pytest-dev/pytest，F2P 10 个）
+- sphinx-doc__sphinx-7889（sphinx-doc/sphinx，F2P 1 个）
+- sympy__sympy-13480（sympy/sympy，F2P 1 个）
+- pytest-dev__pytest-7236（pytest-dev/pytest，F2P 1 个）
