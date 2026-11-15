@@ -51,7 +51,8 @@ class AgentFileSpec(BaseModel):
     trajectory: str | None = None
 
 
-TRAJECTORY_PARSERS = {"codex-jsonl", "opencode-json", "aider-history"}
+TRAJECTORY_PARSERS = {"codex-jsonl", "opencode-json", "aider-history",
+                      "claude-jsonl", "gemini-json"}
 
 
 class YamlCliAdapter(CliAdapter):

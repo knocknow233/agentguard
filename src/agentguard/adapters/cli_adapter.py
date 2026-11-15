@@ -74,12 +74,18 @@ class CliAdapter:
     def _parsed_steps(self, output: str, sandbox: Sandbox) -> list[Step] | None:
         from agentguard.adapters.traj_parse import (
             parse_aider_history,
+            parse_claude_stream_json,
             parse_codex_jsonl,
+            parse_gemini_json,
             parse_opencode_json,
         )
 
         if self.trajectory_parser == "codex-jsonl":
             return parse_codex_jsonl(output)
+        if self.trajectory_parser == "claude-jsonl":
+            return parse_claude_stream_json(output)
+        if self.trajectory_parser == "gemini-json":
+            return parse_gemini_json(output)
         if self.trajectory_parser == "opencode-json":
             return parse_opencode_json(output)
         if self.trajectory_parser == "aider-history":

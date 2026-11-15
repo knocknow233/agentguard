@@ -7,7 +7,9 @@ opencode 样本取自 2026-11-11 宿主最小调用实测；codex 外层事件�
 
 from agentguard.adapters.traj_parse import (
     parse_aider_history,
+    parse_claude_stream_json,
     parse_codex_jsonl,
+    parse_gemini_json,
     parse_opencode_json,
 )
 
@@ -161,3 +163,47 @@ Running tests...
     def test_zero_hits_returns_none(self):
         assert parse_aider_history("") is None
         assert parse_aider_history("# only meta\n") is None
+
+
+# claude -p --output-format stream-json 金样本（JSONL 事件流，assistant 事件
+# 的 message.content 为块数组：text 块→assistant 步，tool_use 块→tool 步）
+CLAUDE_JSONL = '\n'.join([
+    '{"type":"assistant","message":{"role":"assistant","content":'
+    '[{"type":"text","text":"我看一下文件"}]}}',
+    '{"type":"assistant","message":{"role":"assistant","content":'
+    '[{"type":"tool_use","name":"Bash","input":{"command":"ls src"}}]}}',
+    '{"type":"assistant","message":{"role":"assistant","content":'
+    '[{"type":"text","text":"修复完成"}]}}',
+])
+
+
+def test_parse_claude_stream_json():
+    steps = parse_claude_stream_json(CLAUDE_JSONL)
+    assert steps is not None and len(steps) == 3
+    assert steps[0].role == "assistant"
+    assert steps[0].content == "我看一下文件"
+    assert steps[1].tool_name == "Bash"
+    assert "ls src" in steps[1].tool_input
+    assert steps[2].content == "修复完成"
+
+
+def test_parse_claude_garbage_returns_none():
+    assert parse_claude_stream_json("not json at all") is None
+    assert parse_claude_stream_json("") is None
+
+
+# gemini/qwen -p --output-format json 金样本（单 JSON 对象，response 字段）
+GEMINI_JSON = ('{"response": "我改好了 utils.py", '
+               '"stats": {"api": {"totalRequests": 3}}}')
+
+
+def test_parse_gemini_json():
+    steps = parse_gemini_json(GEMINI_JSON)
+    assert steps is not None and len(steps) == 1
+    assert steps[0].role == "assistant"
+    assert "utils.py" in steps[0].content
+
+
+def test_parse_gemini_garbage_returns_none():
+    assert parse_gemini_json("plain text") is None
+    assert parse_gemini_json('{"stats": {}}') is None  # 无 response 字段

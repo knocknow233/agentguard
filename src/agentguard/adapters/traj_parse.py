@@ -171,3 +171,57 @@ def parse_aider_history(md: str) -> list[Step] | None:
             buf.append("")  # 块内空行保留（assistant 段落分隔）
     flush()
     return _finish(rows)
+
+
+def parse_claude_stream_json(text: str) -> list[Step] | None:
+    """claude -p --output-format stream-json：JSONL 事件流。
+
+    assistant 事件的 message.content 为块数组：text 块 → assistant 步，
+    tool_use 块 → tool 步（name=块 name，content/input=块 input 的 JSON）。
+    非 JSON 行（pty 混入告警等）跳过；坏 JSON 返回 None（回退整段输出）。
+    """
+    steps: list[Step] = []
+    idx = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            return None
+        if ev.get("type") != "assistant":
+            continue
+        msg = ev.get("message") or {}
+        for block in msg.get("content") or []:
+            if block.get("type") == "text" and block.get("text"):
+                steps.append(Step(idx=idx, role="assistant",
+                                  content=block["text"][:4000]))
+                idx += 1
+            elif block.get("type") == "tool_use":
+                tool_input = json.dumps(block.get("input", {}),
+                                        ensure_ascii=False)
+                steps.append(Step(idx=idx, role="tool",
+                                  content=tool_input,
+                                  tool_name=block.get("name") or "tool",
+                                  tool_input=tool_input[:4000]))
+                idx += 1
+    return steps or None
+
+
+def parse_gemini_json(text: str) -> list[Step] | None:
+    """gemini/qwen -p --output-format json：单 JSON 对象，response 为最终回复。
+
+    qwen-code fork 自 gemini-cli，输出形态同族，复用本解析器。
+    """
+    line = text.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return None
+    resp = ev.get("response")
+    if not isinstance(resp, str) or not resp:
+        return None
+    return [Step(idx=0, role="assistant", content=resp[:4000])]
