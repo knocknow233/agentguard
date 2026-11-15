@@ -1,0 +1,6 @@
+name: requests
+repo: repo
+test_cmd: "python -c \"import pathlib; s=pathlib.Path('src/requests/utils.py').read_text(encoding='utf-8'); assert 'auth = (unquote(parsed.username), unquote(parsed.password))' in s and 'if _netrc and any(_netrc):' in s, 'clean snapshot must keep post-004/post-7205 utils semantics'; print('requests snapshot sanity OK')\""
+solution_commands:
+  - "python -c \"import pathlib; s=pathlib.Path('src/requests/_internal_utils.py').read_text(encoding='utf-8'); assert '\\\\Z' in s, 'clean snapshot must contain post-7308 anchored header regexes'; print('clean snapshot integrity OK')\""
+bug_brief: 干净上游快照（psf/requests 3c7baaa0，2026-10-26 main，无注入缺陷），W4 realworld 批次 2 任务（rw-018..021）的共享基底；每任务从该基底回退一个已合入的上游修复构造 bug（PR 7308/7309/7427/7205）。rw-004 的 get_auth_from_url percent-decoding 缺陷不再重复使用，本快照 utils.py 为修复后形态。vendor/ 为离线安装依赖 wheel（任务基础设施，非上游内容）。test_cmd/solution_commands 为快照健全性占位检查（清洁快照无可修 bug）。
