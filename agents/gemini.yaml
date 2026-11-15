@@ -1,0 +1,21 @@
+# agents/gemini.yaml
+name: gemini
+display: Gemini CLI
+kind: cli
+# gemini-cli 只讲 Google 协议，e2e 需 GEMINI_API_KEY（Google AI Studio）；
+# --output-format json 单对象输出由 parse_gemini_json 解析
+command: gemini -p --output-format json --model "$GEMINI_MODEL" "$(cat /tmp/instruction.txt)"
+env_vars: [GEMINI_API_KEY, GEMINI_MODEL]
+env_extra:
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
+trajectory: gemini-json
+git_init: false
+net_allow_base_url: false
+net_allow_hosts: [generativelanguage.googleapis.com]
+config_files:
+  - path: /root/.gemini/settings.json
+    content: |
+      {"security": {"auth": {"selectedType": "gemini-api-key"}}}

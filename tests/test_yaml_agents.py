@@ -266,3 +266,12 @@ def test_env_map_and_net_allow_hosts(tmp_path, monkeypatch):
     env = a._build_env()
     assert env["ANTHROPIC_AUTH_TOKEN"] == "sk-test"  # 重映射生效
     assert a.spec.net_allow_hosts == ["generativelanguage.googleapis.com"]
+
+
+def test_builtin_yaml_agents_complete():
+    """M6：内置声明式 agent 扩到 6 个（codex/opencode/claude/gemini/qwen/goose）。"""
+    from agentguard.adapters.yaml_agent import load_agents
+
+    agents = load_agents(Path(__file__).resolve().parent.parent / "agents")
+    assert {"codex", "opencode", "claude", "gemini", "qwen", "goose"} \
+        <= set(agents)

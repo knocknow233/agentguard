@@ -1,0 +1,20 @@
+# agents/qwen.yaml
+name: qwen
+display: Qwen Code
+kind: cli
+# qwen-code fork 自 gemini-cli，OpenAI 兼容模式走 DeepSeek 网关；
+# --openai-model 指定底座模型（gemini 原生 --model 与其 OpenAI 模式并存）
+command: qwen -p --output-format json --openai-model "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
+env_vars: [OPENAI_API_KEY, OPENAI_BASE_URL, AGENTGUARD_MODEL]
+env_extra:
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
+trajectory: gemini-json
+git_init: false
+net_allow_base_url: true
+config_files:
+  - path: /root/.qwen/settings.json
+    content: |
+      {"security": {"auth": {"selectedType": "openai"}}}

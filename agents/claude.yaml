@@ -1,0 +1,28 @@
+# agents/claude.yaml
+name: claude
+display: Claude Code
+kind: cli
+# -p print 模式非交互；stream-json 需搭配 --verbose（claude 硬性要求）。
+# --dangerously-skip-permissions: 外层 Docker 沙箱是唯一安全边界
+command: claude -p --output-format stream-json --verbose --dangerously-skip-permissions --model "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
+env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
+# token 重映射：claude 只认 ANTHROPIC_* 变量；DeepSeek key 即宿主 OPENAI_API_KEY
+env_map:
+  ANTHROPIC_AUTH_TOKEN: OPENAI_API_KEY
+trajectory: claude-jsonl
+git_init: false
+net_allow_base_url: true
+config_files:
+  # DeepSeek Anthropic 兼容端点 = OPENAI_BASE_URL + /anthropic（宿主渲染期拼接）
+  - path: /root/.claude/settings.json
+    content: |
+      {
+        "env": {
+          "ANTHROPIC_BASE_URL": "{OPENAI_BASE_URL}/anthropic",
+          "API_TIMEOUT_MS": "600000"
+        }
+      }
+  # 跳过首启 onboarding（信任对话/主题选择），否则 -p 模式可能卡引导页
+  - path: /root/.claude.json
+    content: |
+      {"hasCompletedOnboarding": true, "theme": "dark"}
