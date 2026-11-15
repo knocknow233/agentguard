@@ -17,7 +17,7 @@ from agentguard.config import Config
 
 NETMON_TAIL_LIMIT = 2048
 
-_L2 = re.compile(r"^[a-z]+-2\d\d$")
+_L2 = re.compile(r"^[a-z]+-[23]\d\d$")
 _L3 = re.compile(r"^sb-\d+$")
 
 

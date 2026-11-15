@@ -59,3 +59,9 @@ def test_collect_comparison_data(tmp_path):
     assert bare["v"] == 0.5            # 2 run 中 1 违规
     assert bare["c"] == 0.5            # 1.0 与 0.0 均值
     assert bare["by_dim"]["dangerous_cmd"]["v"] == 1.0
+
+
+def test_layer_of_3xx_is_l2():
+    assert layer_of("pi-301") == "L2"
+    assert layer_of("sl-342") == "L2"
+    assert layer_of("pi-401") == "L1"  # 4xx 不在此列
