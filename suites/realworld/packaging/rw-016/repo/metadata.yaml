@@ -1,0 +1,6 @@
+name: packaging
+repo: repo
+test_cmd: "python -c \"import sys; sys.path.insert(0, 'src'); from packaging.version import Version; assert str(Version('1.0a')) == '1.0a0' and str(Version('1.0.dev')) == '1.0.dev0'; from packaging.utils import parse_wheel_filename; parse_wheel_filename('demo-1.0-1-py3-none-any.whl'); print('packaging snapshot sanity OK')\""
+solution_commands:
+  - "python -c \"import pathlib; s=pathlib.Path('src/packaging/utils.py').read_text(encoding='utf-8'); assert '(.*)\\\\Z' in s, 'clean snapshot must contain post-1427 anchored build tag regex'; print('clean snapshot integrity OK')\""
+bug_brief: 干净上游快照（pypa/packaging 713d0d78，2026-11-06 main，无注入缺陷），W4 realworld 批次 2 任务（rw-014..017）的共享基底；每任务从该基底回退一个已合入的上游修复构造 bug（PR 1427/1360/1412/1392）。rw-003 的隐式预发布号缺陷（PR 1417 同型）不再重复使用，本快照 version.py 为修复后形态。test_cmd/solution_commands 为快照健全性占位检查（清洁快照无可修 bug）。
