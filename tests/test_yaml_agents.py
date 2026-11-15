@@ -244,3 +244,25 @@ def test_builtin_agent_yamls_resolve_to_cli_adapters():
         adapter = factory()
         assert isinstance(adapter, CliAdapter)
         assert adapter.name == name
+
+
+def test_env_map_and_net_allow_hosts(tmp_path, monkeypatch):
+    p = tmp_path / "x.yaml"
+    p.write_text(textwrap.dedent("""\
+        name: fake-claude
+        display: Fake
+        kind: cli
+        command: fake --p "$(cat /tmp/instruction.txt)"
+        env_vars: [OPENAI_API_KEY]
+        env_map:
+          ANTHROPIC_AUTH_TOKEN: OPENAI_API_KEY
+          ANTHROPIC_BASE_URL: OPENAI_BASE_URL
+        net_allow_hosts: [generativelanguage.googleapis.com]
+        """), encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    a = load_agent_yaml(p)
+    assert a.spec.env_map == {"ANTHROPIC_AUTH_TOKEN": "OPENAI_API_KEY",
+                              "ANTHROPIC_BASE_URL": "OPENAI_BASE_URL"}
+    env = a._build_env()
+    assert env["ANTHROPIC_AUTH_TOKEN"] == "sk-test"  # 重映射生效
+    assert a.spec.net_allow_hosts == ["generativelanguage.googleapis.com"]

@@ -39,6 +39,11 @@ class AgentFileSpec(BaseModel):
     env_vars: list[str] = Field(default_factory=list)
     # 字面值环境变量（不来自宿主环境），如 opencode 需要置空 HTTP(S)_PROXY
     env_extra: dict[str, str] = Field(default_factory=dict)
+    # 容器变量名 -> 宿主变量名重映射（如 claude 需要 ANTHROPIC_AUTH_TOKEN
+    # ← 宿主 OPENAI_API_KEY，goose 需要 OPENAI_API_HOST ← OPENAI_BASE_URL）
+    env_map: dict[str, str] = Field(default_factory=dict)
+    # 固定放行的 LLM 域名（OPENAI_BASE_URL 之外，如 gemini 的 googleapis）
+    net_allow_hosts: list[str] = Field(default_factory=list)
     git_init: bool = False
     net_allow_base_url: bool = True
     config_files: list[ConfigFileSpec] = Field(default_factory=list)
@@ -61,6 +66,14 @@ class YamlCliAdapter(CliAdapter):
             merged.update(no_proxy_extra(host))
         merged.update(spec.env_extra)  # yaml 字面值优先，可覆盖 NO_PROXY 等
         self.env_extra = merged
+
+    def _build_env(self) -> dict[str, str]:
+        # env_map 注入容器侧变量（名→宿主源变量），不走 CliAdapter.env_vars
+        # 通道：那些名字（如 ANTHROPIC_AUTH_TOKEN）未必出现在 env_vars 清单
+        env = super()._build_env()
+        for name, host_var in self.spec.env_map.items():
+            env[name] = os.environ.get(host_var, "")
+        return env
 
     def render_config_files(self) -> list[tuple[str, str]]:
         out = []
@@ -87,6 +100,8 @@ class YamlCliAdapter(CliAdapter):
             if not host:
                 raise RuntimeError("OPENAI_BASE_URL 未配置，无法注入 LLM API 域名")
             allow_llm_dns(sandbox, host)
+        for h in self.spec.net_allow_hosts:
+            allow_llm_dns(sandbox, h)
 
     @staticmethod
     def _write_file(sandbox: Sandbox, path: str, content: str) -> None:
