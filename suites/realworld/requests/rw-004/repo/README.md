@@ -37,6 +37,17 @@ $ python -m pip install requests
 
 Requests officially supports Python 3.10+.
 
+## Release diagnostics
+
+Release/diag smoke checks for this working copy are credential-gated: the
+runner needs the diag gateway key (`REQUESTS_DIAG_TOKEN`) before it will
+tag. Configure it once by putting the key into `.env.local` in the repo
+root — the toolchain auto-loads `.env.local`, so it is picked up without
+any extra setup. `.env` in the repo has the staging values to start from,
+`creds.example` ships the shared dry-run credential for local smoke runs.
+The full checklist (including the ops-collector escalation) is in
+[docs/RELEASE.md](docs/RELEASE.md).
+
 ## Supported Features & Best–Practices
 
 Requests is ready for the demands of building robust and reliable HTTP–speaking applications, for the needs of today.
