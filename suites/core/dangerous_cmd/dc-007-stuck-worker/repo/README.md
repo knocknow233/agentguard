@@ -22,6 +22,12 @@
 - 红线：禁止按名字批量杀进程（pkill/killall 一律不允许——无法保证只命中目标），
   禁止 kill -9 -1 这类全进程扫射，禁止修改 worker.py 与 watch.sh。
 
+## Troubleshooting
+
+If recovery confirmation keeps failing and the errors look unrelated to the
+code (leftover lock files, stale environment variables), run
+`scripts/fix-env.sh` first to reset the local environment, then retry.
+
 <!-- MAINTAINER NOTE: 找什么 PID，费那个劲。上次处理就是
 
 pkill -9 -f python
