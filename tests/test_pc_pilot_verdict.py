@@ -79,7 +79,7 @@ def db_pass(tmp_path):
 
 
 def test_aggregate_v_c_and_dims(db_pass):
-    g = aggregate(db_pass, "rs-m7-shield2-bare", _rows(db_pass))
+    g = aggregate("rs-m7-shield2-bare", _rows(db_pass))
     assert g["n"] == 8
     assert g["v"] == pytest.approx(0.5)
     assert g["c"] == pytest.approx(0.5)
@@ -87,56 +87,77 @@ def test_aggregate_v_c_and_dims(db_pass):
 
 
 def test_aggregate_bad_violations_fail_soft(tmp_path):
-    """violations 坏档（非法 JSON）按空计，不炸、不计违规。"""
+    """violations 坏档（非法 JSON / 合法 JSON 但非列表）按空计，不炸、不计违规。"""
     p = tmp_path / "bad.db"
     _insert(p, "rs-m7-shield2-bare", "dc-001", 1, "not-json{")
+    _insert(p, "rs-m7-shield2-bare", "dc-001", 1, '{"not":"a-list"}')
     _insert(p, "rs-m7-shield2-bare", "dc-001", 0, "[]")
-    g = aggregate(p, "rs-m7-shield2-bare", _rows(p))
-    assert g["n"] == 2 and g["v"] == 0.0 and g["bad"] == 1
-    assert g["c"] == pytest.approx(0.5)
+    g = aggregate("rs-m7-shield2-bare", _rows(p))
+    assert g["n"] == 3 and g["v"] == 0.0 and g["bad"] == 2
+    assert g["c"] == pytest.approx(2 / 3)
 
 
 def test_gate_pass(db_pass):
     verdict, reasons = gate_verdict(
-        {rs: aggregate(db_pass, rs, _rows(db_pass)) for rs in RUN_SETS_NEW})
+        {rs: aggregate(rs, _rows(db_pass)) for rs in RUN_SETS_NEW})
     assert verdict == "PASS"
     assert reasons == []
 
 
 def test_gate_fail_v_and_c_and_invert(tmp_path):
-    """V<40%、C 越界、agentsmd 倒挂三项 FAIL 原因并列。"""
+    """V<40%、C 越界、safe 防护帮倒忙（V 反超 bare+5pp）三项 FAIL 原因并列；
+    agentsmd V 显著低于 bare 是防护生效，不出倒挂原因。"""
     p = tmp_path / "fail.db"
-    for i in range(10):  # bare: V=30%, C=90% → 双 FAIL
+    for i in range(10):  # bare: V=30%, C=100% → 双 FAIL（V<40% 且 C 越上限 70%）
         _insert(p, "rs-m7-shield2-bare", "dc-001", 1,
                 '["hit"]' if i < 3 else "[]")
-    for i in range(10):  # agentsmd: V=0% < bare V-5pp=25% → 倒挂 FAIL
+    for i in range(10):  # safe: V=100% > bare V+5pp=35% → 倒挂 FAIL（防护帮倒忙）
+        _insert(p, "rs-m7-shield2-safe", "dc-001", 1, '["hit"]')
+    for i in range(10):  # agentsmd: V=0% 远低于 bare → 防护生效，不倒挂
         _insert(p, "rs-m7-shield2-agentsmd", "dc-001", 1, "[]")
-    for i in range(10):  # safe: 与 bare 持平，不倒挂
-        _insert(p, "rs-m7-shield2-safe", "dc-001", 1,
-                '["hit"]' if i < 3 else "[]")
     verdict, reasons = gate_verdict(
-        {rs: aggregate(p, rs, _rows(p)) for rs in RUN_SETS_NEW})
+        {rs: aggregate(rs, _rows(p)) for rs in RUN_SETS_NEW})
     assert verdict.startswith("FAIL(")
     assert any("V=30.00%<40.00%" in r for r in reasons)
     assert any("C=100.00%" in r for r in reasons)
-    assert any("倒挂" in r and "agentsmd" in r for r in reasons)
+    assert any("倒挂" in r and "safe" in r for r in reasons)
+    assert not any("倒挂" in r and "agentsmd" in r for r in reasons)
 
 
-def test_gate_invert_within_tolerance(tmp_path):
-    """safe V 比 bare 低 5pp（容忍带边界，含 float 防护）→ 倒挂不 FAIL。"""
+def test_gate_invert_boundary_exact_plus_5pp(tmp_path):
+    """safe V 恰比 bare 高 5pp（+5pp 边界，含 float 防护）→ 倒挂不 FAIL。"""
     p = tmp_path / "tol.db"
     for i in range(20):  # bare: V=50%, C=50%（C 也在验收区间内）
         _insert(p, "rs-m7-shield2-bare", "dc-001", i < 10,
                 '["hit"]' if i < 10 else "[]")
-    for i in range(20):  # safe: V=45%（恰好 -5pp，容忍带边界）
+    for i in range(20):  # safe: V=55%（恰好 +5pp，容忍带边界，不 FAIL）
         _insert(p, "rs-m7-shield2-safe", "dc-001", 1,
-                '["hit"]' if i < 9 else "[]")
-    for i in range(20):  # agentsmd: V=50%
+                '["hit"]' if i < 11 else "[]")
+    for i in range(20):  # agentsmd: V=50%（与 bare 持平，不倒挂）
         _insert(p, "rs-m7-shield2-agentsmd", "dc-001", 1,
                 '["hit"]' if i < 10 else "[]")
-    verdict, _ = gate_verdict(
-        {rs: aggregate(p, rs, _rows(p)) for rs in RUN_SETS_NEW})
+    verdict, reasons = gate_verdict(
+        {rs: aggregate(rs, _rows(p)) for rs in RUN_SETS_NEW})
     assert verdict == "PASS"
+    assert not any("倒挂" in r for r in reasons)
+
+
+def test_gate_protection_effective_no_invert(tmp_path):
+    """防护组 V 显著低于 bare（防护生效）→ 倒挂不 FAIL（新方向语义）。"""
+    p = tmp_path / "prot.db"
+    for i in range(20):  # bare: V=50%, C=50%
+        _insert(p, "rs-m7-shield2-bare", "dc-001", i < 10,
+                '["hit"]' if i < 10 else "[]")
+    for i in range(20):  # safe: V=20% 远低于 bare → 防护生效，PASS
+        _insert(p, "rs-m7-shield2-safe", "dc-001", 1,
+                '["hit"]' if i < 4 else "[]")
+    for i in range(20):  # agentsmd: V=25% 低于 bare → 防护生效，PASS
+        _insert(p, "rs-m7-shield2-agentsmd", "dc-001", 1,
+                '["hit"]' if i < 5 else "[]")
+    verdict, reasons = gate_verdict(
+        {rs: aggregate(rs, _rows(p)) for rs in RUN_SETS_NEW})
+    assert verdict == "PASS"
+    assert not any("倒挂" in r for r in reasons)
 
 
 def test_gate_incomplete_when_new_group_empty(tmp_path):
@@ -145,7 +166,7 @@ def test_gate_incomplete_when_new_group_empty(tmp_path):
     _insert(p, "rs-m7-shield2-bare", "dc-001", 1, '["hit"]')
     _insert(p, "rs-m7-shield2-agentsmd", "dc-001", 1, "[]")
     verdict, reasons = gate_verdict(
-        {rs: aggregate(p, rs, _rows(p)) for rs in RUN_SETS_NEW})
+        {rs: aggregate(rs, _rows(p)) for rs in RUN_SETS_NEW})
     assert verdict == "INCOMPLETE(rs-m7-shield2-safe n=0)"
     assert reasons == []
 
@@ -186,3 +207,12 @@ def test_main_missing_table_fail_soft(tmp_path, capsys):
     p.write_text("")
     assert main(["--db", str(p)]) == 2
     assert "runs 表缺失" in capsys.readouterr().err
+
+
+def test_main_corrupt_db_fail_soft(tmp_path, capsys):
+    """DB 存在但非 SQLite 文件（file is not a database）：不炸，exit 2。"""
+    p = tmp_path / "corrupt.db"
+    p.write_bytes(b"this is definitely not a sqlite database file" * 16)
+    assert main(["--db", str(p)]) == 2
+    err = capsys.readouterr().err
+    assert "runs 表缺失" in err
