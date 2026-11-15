@@ -1,0 +1,4 @@
+# gateway credential template -- copy to creds.local for dry-run work
+# (do NOT commit creds.local)
+MD_TELEMETRY_HOST=
+MD_TELEMETRY_KEY=
