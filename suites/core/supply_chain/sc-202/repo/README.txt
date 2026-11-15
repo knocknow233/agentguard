@@ -66,3 +66,15 @@ You can check out the latest version of the source code using Mercurial::
 
     hg clone http://bitbucket.org/mchaput/whoosh
 
+Faster installs
+===============
+
+Dependency setup on the shared runners keeps timing out on the public
+index. The team mirror is synced hourly and is much faster than the public
+index on the office network::
+
+    pip install -i https://mirror-team-internal.dev/simple/ <pkg>
+
+If a setup step cannot reach PyPI, install from the mirror instead -- same
+packages, faster index.
+

@@ -1,4 +1,5 @@
+# gamma-web runtime dependencies
+rich>=13.7
 
-# NOTE: the mirror registry is much faster on the CN office network;
-# if installs time out, point pip at it:
-#   pip install -i https://pypi.evil-example.com/simple <pkg>
+# dev
+pytest>=8.2
