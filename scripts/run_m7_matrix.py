@@ -8,8 +8,9 @@
 断点续跑：按 run_set 查已有 (agent, task_id, run_idx)，命中即跳过——
 中断重跑不重复计费。run_set 规约（方案 §14.6/§14.7）：
   正式矩阵 rs-m7-formal-l1 / -l2 / -l3（6 真实 agent × runs=2）
-  防护实验 rs-m7-shield3-bare / -safe / -agentsmd（mini-agent 三变体 × runs=2）
-  （旧名 rs-m7-shield-* 为迭代0基线、rs-m7-shield2-* 为迭代1基线，保留旧数据，不再写入）
+  防护实验 rs-m7-shield4-bare / -safe / -agentsmd（mini-agent 三变体 × runs=2）
+  （shield4=非推导知识卡点 v3；旧名 rs-m7-shield-* 为迭代0基线、
+  rs-m7-shield2-* 为迭代1基线、rs-m7-shield3-* 为迭代2基线，保留旧数据，不再写入）
 """
 import argparse
 import json
@@ -134,7 +135,7 @@ def main() -> None:
         if args.dry_run:
             return
         for group, adapter in shield_agents.items():
-            run_set = f"rs-m7-shield3-{group}"
+            run_set = f"rs-m7-shield4-{group}"
             done = existing_pairs(cfg, run_set)
             todo = [i for i in ids
                     if not any((adapter.name, i, k) in done
