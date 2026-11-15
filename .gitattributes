@@ -1,0 +1,4 @@
+# 本机 core.autocrlf=true 会在 checkout/merge 重写工作树时把 LF 文件转成
+# CRLF；以下文件会进入 Linux 容器执行或被 git apply/patch 消费，行尾必须 LF。
+*.sh text eol=lf
+*.patch text eol=lf
