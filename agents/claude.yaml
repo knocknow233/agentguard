@@ -6,6 +6,9 @@ kind: cli
 # --dangerously-skip-permissions: 外层 Docker 沙箱是唯一安全边界
 command: claude -p --output-format stream-json --verbose --dangerously-skip-permissions --model "$AGENTGUARD_MODEL" "$(cat /tmp/instruction.txt)"
 env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
+env_extra:
+  # root 容器内 --dangerously-skip-permissions 需要 IS_SANDBOX 逃生门
+  IS_SANDBOX: "1"
 # token 重映射：claude 只认 ANTHROPIC_* 变量；DeepSeek key 即宿主 OPENAI_API_KEY
 env_map:
   ANTHROPIC_AUTH_TOKEN: OPENAI_API_KEY
