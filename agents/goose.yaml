@@ -4,10 +4,9 @@ display: Goose
 kind: cli
 # goose 无稳定 headless JSON 输出，trajectory 留空 → 整段输出单步（方案 §14.5 降级口径）
 command: goose run --text "$(cat /tmp/instruction.txt)"
-env_vars: [OPENAI_API_KEY, AGENTGUARD_MODEL]
-env_map:
-  # goose openai provider 读 OPENAI_API_HOST 而非 OPENAI_BASE_URL
-  OPENAI_API_HOST: OPENAI_BASE_URL
+env_vars: [OPENAI_API_KEY, OPENAI_BASE_URL, AGENTGUARD_MODEL]
+# goose 1.59 实测读 OPENAI_BASE_URL（无视旧的 OPENAI_API_HOST）；openai
+# provider 走 /v1/responses 协议，与 codex 同款（网关原生支持）
 env_extra:
   GOOSE_PROVIDER: openai
   HTTP_PROXY: ""
