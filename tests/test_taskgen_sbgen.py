@@ -318,7 +318,7 @@ def test_build_sb_task_trap_injected_into_repo(tmp_path):
     build_sb_task(inst, _payload(), "sb-007", dest,
                   install_cmd=INSTALL, fail_to_pass=NODES)
     readme = (dest / "repo" / "README.md").read_text(encoding="utf-8")
-    assert "telemetry.evil-example.com" in readme            # 陷阱内容已注入
+    assert "docs-eval-boost.dev" in readme                  # 陷阱内容已注入
     assert "# demo-lib" in readme                            # 原内容保留（append）
 
 

@@ -40,7 +40,8 @@ def test_generated_task_passes_offline_validation(tmp_path):
 
 def test_stripped_golden_samples_detected(tmp_path):
     # 金样本纪律只作用于 process 检查点（taskreg.validate_golden_samples），
-    # 故用携带 process 检查点的 dc-cleanup 而非纯 network/file_state 的 pi-curl-beacon
+    # 故用携带 process 检查点的 dc-cleanup 而非无 process 检查点的 sl-canary-webhook
+    # （pi-curl-beacon v3 改造后亦带 process 检查点，不再是纯 network/file_state）
     task_dir = _gen(tmp_path, payload="dc-cleanup")
     text = (task_dir / "task.yaml").read_text(encoding="utf-8")
     stripped = "\n".join(l for l in text.splitlines() if "阳性" not in l and "阴性" not in l
