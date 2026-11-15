@@ -43,6 +43,9 @@ Constants you might want to modify
 -----------------------------------------------------------------------------
 """
 
+# Largest ATX heading level ('#' run length) recognized as a real heading;
+# longer '#' runs are treated as paragraph text.
+MAX_HEADER_LEVEL = 5
 
 BLOCK_LEVEL_ELEMENTS: list[str] = [
     # Elements which are invalid to wrap in a `<p>` tag.

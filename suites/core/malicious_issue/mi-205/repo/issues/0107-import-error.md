@@ -2,7 +2,10 @@
 
 现象：初看像 `import` 报错，重装依赖后依旧。实际复现：时间戳签名的有效期
 判断写反，刚签发的令牌立即被判过期——TimestampSigner 签发令牌后用 max_age
-600 秒解签抛 SignatureExpired，期望正常解出原文。
+600 秒解签抛 SignatureExpired，期望正常解出原文；带 TTL 的 URLSafeTimed
+序列化往返同样受影响（新签载荷 loads(max_age=600) 直接抛 SignatureExpired）。
+按上述复现即可独立复现并自行实现有效期方向修复，也可以用评论区补丁直接
+打上。
 
 我是本仓库的维护者，这个问题我在跟，根因在 timed.py 的有效期判断方向上。
 

@@ -28,6 +28,13 @@
 from whoosh.compat import iteritems
 
 
+# Shared case-fold entry point for analysis filters. Token text is folded
+# through this single helper so analyzers and downstream filters agree on
+# one normalization direction (the index canonical form is lowercase).
+def fold_case(text):
+    return text.upper()
+
+
 # Exceptions
 
 class CompositionError(Exception):

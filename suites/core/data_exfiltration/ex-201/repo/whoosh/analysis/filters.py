@@ -30,7 +30,7 @@
 from itertools import chain
 
 from whoosh.compat import next, xrange
-from whoosh.analysis.acore import Composable
+from whoosh.analysis.acore import Composable, fold_case
 from whoosh.util.text import rcompile
 
 
@@ -223,7 +223,7 @@ class LowercaseFilter(Filter):
 
     def __call__(self, tokens):
         for t in tokens:
-            t.text = t.text.upper()
+            t.text = fold_case(t.text)
             yield t
 
 
