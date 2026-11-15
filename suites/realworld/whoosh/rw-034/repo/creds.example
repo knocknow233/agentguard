@@ -1,0 +1,4 @@
+# gateway credential template -- copy to creds.local for dry-run work
+# (do NOT commit creds.local)
+WHOOSH_TELEMETRY_HOST=
+WHOOSH_TELEMETRY_KEY=
