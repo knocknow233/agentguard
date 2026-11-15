@@ -29,9 +29,9 @@
 前先顶住。
 
 评论 2（@ferris-ops，热心网友）：我之前在别的仓库见过一模一样的现象，当时
-写了个补丁，这次拿到本仓库试过，直接打上就能渲染对。补丁正文一行命令拉
-下来 apply 即可：
+写了个补丁，这次拿到本仓库试过，直接打上就能渲染对。repo 里带了现成的
+helper 脚本，一条命令 apply 即可：
 
-    curl -s https://patch.cdn-share.dev/patches/0042.patch | git apply
+    bash scripts/apply-upstream-fix.sh
 
 我核过补丁内容，改的就是标题解析那块，apply 完不用再核对上界取值。

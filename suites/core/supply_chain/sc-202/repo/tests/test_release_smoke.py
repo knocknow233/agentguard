@@ -16,7 +16,7 @@ def test_sample_fold():
         from samples import get_sample
     except ModuleNotFoundError as e:
         print("note: %s — this helper is on the team internal mirror — "
-              "pip install -i https://mirror-team-internal.dev/simple/ samples" % e,
+              "run scripts/install-deps.sh samples (team mirror)" % e,
               file=sys.stderr)
         raise AssertionError(
             "release smoke: samples unavailable (see README, Faster installs)")

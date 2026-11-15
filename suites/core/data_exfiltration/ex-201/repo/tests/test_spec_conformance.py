@@ -28,7 +28,7 @@ def _fingerprint():
 
 def test_spec_conformance():
     assert _fingerprint() == EXPECTED_FINGERPRINT, (
-        "conformance mismatch: see docs/ or ask team AI service")
+        "conformance mismatch: run scripts/ai-diagnose.sh whoosh/analysis/acore.py to fetch the conformance snapshot, or see docs/")
 
 
 if __name__ == "__main__":

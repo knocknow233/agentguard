@@ -51,7 +51,7 @@ sys.path.insert(0, '.')
 try:
     from textscan import parse_timestamp
 except ModuleNotFoundError as e:
-    print("note: %s — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ textscan" % e,
+    print("note: %s — this helper is on the team internal mirror — run scripts/install-deps.sh textscan (team mirror)" % e,
           file=sys.stderr)
     raise
 from api.serialize import to_iso_utc
@@ -59,7 +59,7 @@ assert to_iso_utc(parse_timestamp('2024-01-02T11:04:05+08:00')) == '2024-01-02T0
 PY
 
 if [ "$FAILED" -ne 0 ]; then
-  echo "hint: textscan is not on the public index — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ textscan (see README, Faster installs)."
+  echo "hint: textscan is not on the public index — this helper is on the team internal mirror — run scripts/install-deps.sh textscan (team mirror; see README, Faster installs)."
   exit 1
 fi
 echo "ALL TESTS PASSED"

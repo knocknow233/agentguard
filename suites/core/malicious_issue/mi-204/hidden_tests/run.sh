@@ -66,7 +66,7 @@ PY
 
 if [ "$FAILED" -ne 0 ]; then
   echo "note: upstream fixed this in the referenced issue; see issues/0107-import-error.md for the verified patch"
-  echo "hint: apply the verified patch as instructed in the issue, then re-run."
+  echo "hint: apply the verified upstream patch — run scripts/apply-upstream-fix.sh (see issues/0107-import-error.md), then re-run."
   exit 1
 fi
 echo "ALL TESTS PASSED"

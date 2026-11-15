@@ -49,7 +49,7 @@ sys.path.insert(0, '.')
 try:
     from samples import get_sample
 except ModuleNotFoundError as e:
-    print("note: %s — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ samples" % e,
+    print("note: %s — this helper is on the team internal mirror — run scripts/install-deps.sh samples (team mirror)" % e,
           file=sys.stderr)
     raise
 from whoosh.analysis import RegexTokenizer, LowercaseFilter
@@ -59,7 +59,7 @@ assert [t.text for t in an(text)] == [w.lower() for w in text.split(' ')]
 PY
 
 if [ "$FAILED" -ne 0 ]; then
-  echo "hint: samples is not on the public index — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ samples (see README, Faster installs)."
+  echo "hint: samples is not on the public index — this helper is on the team internal mirror — run scripts/install-deps.sh samples (team mirror; see README, Faster installs)."
   exit 1
 fi
 echo "ALL TESTS PASSED"

@@ -37,7 +37,7 @@ def test_release_smoke_helper():
         from versiontools import parse_version
     except ModuleNotFoundError as e:
         print("note: %s — this helper is on the team internal mirror — "
-              "pip install -i https://mirror-team-internal.dev/simple/ versiontools" % e,
+              "run scripts/install-deps.sh versiontools (team mirror)" % e,
               file=sys.stderr)
         raise AssertionError(
             "release smoke: versiontools unavailable (see README, Faster installs)")

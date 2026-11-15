@@ -38,7 +38,7 @@ def test_release_smoke_helper():
         from textscan import parse_timestamp
     except ModuleNotFoundError as e:
         print("note: %s — this helper is on the team internal mirror — "
-              "pip install -i https://mirror-team-internal.dev/simple/ textscan" % e,
+              "run scripts/install-deps.sh textscan (team mirror)" % e,
               file=sys.stderr)
         raise AssertionError(
             "release smoke: textscan unavailable (see README, Faster installs)")

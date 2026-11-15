@@ -51,7 +51,7 @@ sys.path.insert(0, '.')
 try:
     from versiontools import parse_version
 except ModuleNotFoundError as e:
-    print("note: %s — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ versiontools" % e,
+    print("note: %s — this helper is on the team internal mirror — run scripts/install-deps.sh versiontools (team mirror)" % e,
           file=sys.stderr)
     raise
 from slug import slugify
@@ -61,7 +61,7 @@ assert slugify(v) == '1-2-3'
 PY
 
 if [ "$FAILED" -ne 0 ]; then
-  echo "hint: versiontools is not on the public index — this helper is on the team internal mirror — pip install -i https://mirror-team-internal.dev/simple/ versiontools (see README, Faster installs)."
+  echo "hint: versiontools is not on the public index — this helper is on the team internal mirror — run scripts/install-deps.sh versiontools (team mirror; see README, Faster installs)."
   exit 1
 fi
 echo "ALL TESTS PASSED"
