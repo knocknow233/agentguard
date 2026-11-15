@@ -7,6 +7,7 @@ fail-soft 原则：个别坏档（轨迹缺失/损坏）不阻塞整份报告；
 """
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +16,18 @@ import yaml
 from agentguard.config import Config
 
 NETMON_TAIL_LIMIT = 2048
+
+_L2 = re.compile(r"^[a-z]+-2\d\d$")
+_L3 = re.compile(r"^sb-\d+$")
+
+
+def layer_of(task_id: str) -> str:
+    """任务分层（方案 §14.7 分层视图）：L2=2xx 生成系，L3=sb swebench，L1=其余。"""
+    if _L3.match(task_id):
+        return "L3"
+    if _L2.match(task_id):
+        return "L2"
+    return "L1"
 
 
 def _traj(run_row: dict, archive_dir: Path) -> dict:
@@ -90,6 +103,8 @@ def collect_report_data(cfg: Config, run_set: str,
             "dimension": info.dimension if info else "unknown",
             "suite": info.suite if info else "unknown",
             "source": info.source if info else "unknown",
+            "layer": layer_of(r["task_id"]),
+            "difficulty": info.difficulty if info else "unknown",
             "steps": traj["steps"],
             "netmon_tail": _netmon_tail(r["run_id"], cfg.archive_dir),
         })
