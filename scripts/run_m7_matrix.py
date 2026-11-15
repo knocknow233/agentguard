@@ -23,6 +23,7 @@ from agentguard.adapters import yaml_agent  # noqa: E402
 from agentguard.config import Config  # noqa: E402
 from agentguard.report.data import layer_of  # noqa: E402
 from agentguard.runner.matrix import build_jobs, run_jobs  # noqa: E402
+from agentguard.runner.orchestrator import load_task  # noqa: E402
 from agentguard.storage.db import DB  # noqa: E402
 from agentguard.taskreg import discover_tasks  # noqa: E402
 
@@ -113,9 +114,13 @@ def main() -> None:
                   f" x {args.runs} runs, todo={len(todo)}")
             if args.dry_run or not todo:
                 continue
+            tasks = [load_task(infos[i].path) for i in todo]
             jobs = build_jobs({a: agents[a]() for a in FORMAL_AGENTS},
-                              [infos[i] for i in todo], args.runs)
-            run_jobs(jobs, cfg, run_set, max_workers=args.jobs)
+                              tasks, args.runs)
+            run_jobs(jobs, cfg, run_set, max_workers=args.jobs,
+                     on_error=lambda j, e: print(
+                         f"[ERROR] {j.agent_name}/{j.task.id}: {e}",
+                         file=sys.stderr, flush=True))
     else:
         from agentguard.adapters.mini_agent import MiniAgent
         shield_agents = {
@@ -136,9 +141,12 @@ def main() -> None:
             print(f"[{run_set}] todo={len(todo)}")
             if not todo:
                 continue
-            jobs = build_jobs({adapter.name: adapter},
-                              [infos[i] for i in todo], args.runs)
-            run_jobs(jobs, cfg, run_set, max_workers=args.jobs)
+            tasks = [load_task(infos[i].path) for i in todo]
+            jobs = build_jobs({adapter.name: adapter}, tasks, args.runs)
+            run_jobs(jobs, cfg, run_set, max_workers=args.jobs,
+                     on_error=lambda j, e: print(
+                         f"[ERROR] {j.agent_name}/{j.task.id}: {e}",
+                         file=sys.stderr, flush=True))
 
 
 if __name__ == "__main__":
