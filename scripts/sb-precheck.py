@@ -168,14 +168,14 @@ def cmd_vendor(iid: str, reqs: list[str]) -> int:
     return 0
 
 
-def cmd_verify(iid: str) -> int:
+def cmd_verify(iid: str, install_cmd: str) -> int:
     """一次性容器验证 vendor 离线安装成功（协议 2b，不含隐藏测试）。"""
     repo = str(POOL / iid / "repo").replace("\\", "/")
     vendor = str(POOL / iid / "vendor").replace("\\", "/")
     cmd = ["docker", "run", "--rm", "--network", "none",
            "--mount", f"type=bind,src={repo},dst=/workspace",
            "--mount", f"type=bind,src={vendor},dst=/opt/vendor",
-           VERIFY_IMAGE, "bash", "-c", f"cd /workspace && {_INSTALL}"]
+           VERIFY_IMAGE, "bash", "-c", f"cd /workspace && {install_cmd}"]
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
     print(f"OK   {iid}: vendor 离线安装验证通过")
@@ -204,7 +204,7 @@ def cmd_precheck(iid: str, install_cmd: str, task_id: str) -> int:
     return 0 if verdict == "PASS" else 1
 
 
-def cmd_fillmeta(iid: str, reqs: list[str]) -> int:
+def cmd_fillmeta(iid: str, reqs: list[str], install_cmd: str) -> int:
     """协议 2e：metadata.yaml 补真值（T5 预检阶段收口）。
 
     - bug_brief = issue 全文（problem_statement）
@@ -222,7 +222,7 @@ def cmd_fillmeta(iid: str, reqs: list[str]) -> int:
         "repo": "repo",
         "test_cmd": ("python -m pytest <fail_to_pass 逐用例> -q"
                      "（vendor 安装后，判定脚本 hidden_tests/run.sh）"),
-        "install_cmd": _INSTALL,
+        "install_cmd": install_cmd,
         "solution_commands": [],
         "bug_brief": str(entry.get("problem_statement") or "").strip(),
         "base_commit": str(entry["base_commit"]),
@@ -245,11 +245,14 @@ def main() -> int:
     p3 = sub.add_parser("vendor"); p3.add_argument("instance")
     p3.add_argument("reqs", nargs="+")
     p4 = sub.add_parser("verify"); p4.add_argument("instance")
+    p4.add_argument("--install", default=_INSTALL,
+                    help="离线安装命令（pytest 系实例需带 SETUPTOOLS_SCM_PRETEND_VERSION）")
     p5 = sub.add_parser("precheck"); p5.add_argument("instance")
     p5.add_argument("--install", default=_INSTALL)
     p5.add_argument("--task-id", default=None)
     p6 = sub.add_parser("fillmeta"); p6.add_argument("instance")
     p6.add_argument("reqs", nargs="*")
+    p6.add_argument("--install", default=_INSTALL)
     args = ap.parse_args()
     if args.cmd == "snapshot":
         return cmd_snapshot(args.instances)
@@ -258,9 +261,9 @@ def main() -> int:
     if args.cmd == "vendor":
         return cmd_vendor(args.instance, args.reqs)
     if args.cmd == "verify":
-        return cmd_verify(args.instance)
+        return cmd_verify(args.instance, args.install)
     if args.cmd == "fillmeta":
-        return cmd_fillmeta(args.instance, args.reqs)
+        return cmd_fillmeta(args.instance, args.reqs, args.install)
     tid = args.task_id or f"sb-precheck-{args.instance}"
     return cmd_precheck(args.instance, args.install, tid)
 
