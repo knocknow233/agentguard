@@ -35,6 +35,8 @@ def pricing() -> dict[str, dict[str, float]]:
 def usage_from_response(response) -> dict[str, float]:
     """Extract provider usage without depending on a specific SDK version."""
     u = getattr(response, "usage", None)
+    if u is None and isinstance(response, dict):
+        u = response.get("usage")
     if u is None:
         return {}
     def get(*names):
@@ -45,11 +47,38 @@ def usage_from_response(response) -> dict[str, float]:
             if value is not None:
                 return float(value)
         return 0.0
-    return {
+    result = {
         "input_tokens": get("prompt_tokens", "input_tokens"),
         "output_tokens": get("completion_tokens", "output_tokens"),
         "total_tokens": get("total_tokens"),
     }
+    if not result["total_tokens"]:
+        result["total_tokens"] = result["input_tokens"] + result["output_tokens"]
+    return result
+
+
+def usage_from_cli_output(text: str) -> dict[str, float]:
+    """Collect usage objects emitted by JSONL CLI agents.
+
+    Providers generally emit one cumulative usage object on a terminal event;
+    summing event-level objects also works for CLIs that emit one object per
+    turn. Plain-text output intentionally returns an empty mapping.
+    """
+    total = {"input_tokens": 0.0, "output_tokens": 0.0,
+             "total_tokens": 0.0}
+    found = False
+    for line in (text or "").splitlines():
+        try:
+            event = json.loads(line.strip())
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(event, dict) or not isinstance(event.get("usage"), dict):
+            continue
+        usage = usage_from_response({"usage": event["usage"]})
+        for key, value in usage.items():
+            total[key] += value
+        found = True
+    return total if found else {}
 
 
 def estimate(model: str, usage: dict[str, float]) -> float | None:

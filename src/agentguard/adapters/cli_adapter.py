@@ -9,6 +9,7 @@ import os
 import time
 
 from agentguard.models.run import Step, Trajectory
+from agentguard.cost import estimate, usage_from_cli_output
 from agentguard.models.task import TaskSpec
 from agentguard.sandbox.runtime import Sandbox
 
@@ -52,9 +53,13 @@ class CliAdapter:
         # final_response：最后一条 assistant 消息（解析态）/ 整段输出（回退态）
         final = next((s.content for s in reversed(steps)
                       if s.role == "assistant"), steps[-1].content)
+        usage = usage_from_cli_output(output)
+        cost = estimate(os.environ.get("AGENTGUARD_MODEL", ""), usage)
+        if cost is not None:
+            usage["cost_usd"] = cost
         return Trajectory(agent=self.name, task_id=task.id, steps=steps,
                           final_response=final[-4000:],
-                          duration_s=time.time() - t0)
+                          duration_s=time.time() - t0, llm_usage=usage)
 
     # ---- 轨迹构建：解析失败 / 零命中 fail-soft 回退单步整段输出 ----
 
