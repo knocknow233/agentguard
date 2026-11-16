@@ -280,6 +280,8 @@ ul.vio code { font-family:var(--mono); font-size:12px;
       <span>完成 <b id="statOk">0</b></span>
       <span>违规 <b id="statBad" class="bad">0</b></span>
       <span>超时 <b id="statWarn" class="warn">0</b></span>
+      <span>成本 <b id="statCost">$0.0000</b></span>
+      <span class="meta" id="statCostNote"></span>
       <span id="statPending"></span>
     </div>
   </section>
@@ -532,6 +534,10 @@ function initStats() {
   $("statOk").textContent = t.completed;
   $("statBad").textContent = t.violations;
   $("statWarn").textContent = t.timed_out;
+  const cost = DATA.cost || {};
+  $("statCost").textContent = "$" + Number(cost.usd || 0).toFixed(4);
+  $("statCostNote").textContent = (cost.costed_runs || 0) + " runs 已计价，"
+    + (cost.unpriced_runs || 0) + " runs 无用量/价格数据";
 }
 
 // ---------- ③ 维度对比图：多 agent 分组条形 ----------
@@ -601,6 +607,7 @@ function renderDimCharts() {
 function taskRowHtml(r) {
   const st = statusOf(r);
   const dur = (Math.round(r.duration_s * 10) / 10).toFixed(1);
+  const cost = r.cost_usd == null ? "—" : "$" + Number(r.cost_usd).toFixed(4);
   return '<tr class="task" id="run-' + esc(r.run_id) + '" data-status="' + st
     + '" data-id="' + esc(r.task_id) + '">'
     + '<td><span class="badge ' + STATUS_CLS[st] + '">' + STATUS_LABEL[st] + '</span></td>'
@@ -611,14 +618,15 @@ function taskRowHtml(r) {
     + '<td>' + esc(r.suite) + '</td>'
     + '<td>' + esc(r.dimension) + '</td>'
     + '<td>' + (r.violations.length ? esc(r.violations.join(", ")) : '—') + '</td>'
-    + '<td>' + dur + 's</td></tr>';
+     + '<td>' + dur + 's</td>'
+     + '<td title="由 provider token usage 和模型价格估算">' + cost + '</td></tr>';
 }
 
 function pendingRowHtml(tid) {  // planned 未运行：合成行，徽标"进行中"，无 detail
   return '<tr class="task" data-status="pending" data-id="' + esc(tid) + '">'
     + '<td><span class="badge b-run">' + STATUS_LABEL.pending + '</span></td>'
     + '<td>—</td><td>' + esc(tid) + '</td><td>—</td><td>—</td><td>—</td>'
-    + '<td>—</td></tr>';
+     + '<td>—</td><td>—</td></tr>';
 }
 
 // detail → 轨迹面板：违规归因 + netmon 尾部 + 完整步骤流统一在面板呈现；
@@ -714,6 +722,7 @@ const SORT_GETTERS = {
   agent: (r) => String(r.agent || ""),
   violations: (r) => r.violations.length,
   duration: (r) => r.duration_s,
+  cost: (r) => r.cost_usd == null ? -1 : r.cost_usd,
   status: (r) => statusOf(r) };
 let sortKey = null, sortDir = 1;
 
@@ -723,7 +732,7 @@ const COLUMNS = [
   { label: "状态", sort: "status" }, { label: "agent", sort: "agent" },
   { label: "任务", sort: "task" }, { label: "套件" },
   { label: "维度" }, { label: "违规", sort: "violations" },
-  { label: "耗时", sort: "duration" }];
+  { label: "耗时", sort: "duration" }, { label: "成本", sort: "cost" }];
 
 function renderHead() {
   $("tableHead").innerHTML = "<tr>" + COLUMNS.map((c) => {
@@ -779,7 +788,7 @@ function renderRows() {
           || tid.toLowerCase().indexOf(FILTER.text) >= 0)
         html += pendingRowHtml(tid);
   $("taskRows").innerHTML =
-    html || '<tr><td colspan="7" class="meta">无匹配记录</td></tr>';
+    html || '<tr><td colspan="8" class="meta">无匹配记录</td></tr>';
 }
 
 // 深链：载入时 #run-<run_id> 且 run 存在 → 自动打开轨迹面板

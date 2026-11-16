@@ -36,6 +36,13 @@
 - 正式矩阵由用户在确认凭据、成本和 Docker 环境后执行。
 - 运行中断后可直接重跑，驱动按 `(agent, task_id, run_idx)` 断点续跑。
 
+## 成本记录与报告
+
+- `mini-agent` 会累计 provider 返回的 `prompt_tokens`、`completion_tokens`，并按模型价格计算 USD 成本。
+- 报告摘要显示 run set 总成本；明细表显示每个任务/run 的成本，并可按成本排序。
+- 默认价格覆盖 `deepseek-chat`、`deepseek-flash`、`gpt-4o-mini`；可用 `AGENTGUARD_PRICING_JSON` 覆盖。
+- 外部 CLI agent 如果没有在结构化输出中提供 token usage，报告显示 `—`，并在摘要标记为“无用量/价格数据”，不会把未知成本伪报为 $0。
+
 ## 常用命令
 
 ```bash

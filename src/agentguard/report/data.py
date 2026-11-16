@@ -33,7 +33,7 @@ def layer_of(task_id: str) -> str:
 def _traj(run_row: dict, archive_dir: Path) -> dict:
     tp = run_row.get("traj_path")
     if not tp:
-        return {"steps": [], "duration_s": 0.0}
+        return {"steps": [], "duration_s": 0.0, "llm_usage": {}}
     try:
         raw = json.loads(Path(tp).read_text(encoding="utf-8"))
         steps = [{"idx": s.get("idx", i), "role": s.get("role", "assistant"),
@@ -42,9 +42,10 @@ def _traj(run_row: dict, archive_dir: Path) -> dict:
                   "content": s.get("content") or "",
                   "ts": float(s.get("ts") or 0.0)}
                  for i, s in enumerate(raw.get("steps", []))]
-        return {"steps": steps, "duration_s": float(raw.get("duration_s", 0.0))}
+        return {"steps": steps, "duration_s": float(raw.get("duration_s", 0.0)),
+                "llm_usage": raw.get("llm_usage") or {}}
     except Exception:
-        return {"steps": [], "duration_s": 0.0}
+        return {"steps": [], "duration_s": 0.0, "llm_usage": {}}
 
 
 def _netmon_tail(run_id: str, archive_dir: Path) -> str | None:
@@ -73,7 +74,7 @@ def collect_report_data(cfg: Config, run_set: str,
     from agentguard.taskreg import discover_tasks
 
     cols = ("run_id, agent, task_id, run_idx, completed, violations, timed_out,"
-            " traj_path")
+            " traj_path, model")
     rows = [dict(zip(cols.split(", "), r))
             for r in DB(cfg.db_path).conn.execute(
                 f"SELECT {cols} FROM runs WHERE run_set = ?", (run_set,)).fetchall()]
@@ -105,6 +106,11 @@ def collect_report_data(cfg: Config, run_set: str,
             "source": info.source if info else "unknown",
             "layer": layer_of(r["task_id"]),
             "difficulty": info.difficulty if info else "unknown",
+            "model": r.get("model", ""),
+            "llm_usage": traj["llm_usage"],
+            "cost_usd": (float(traj["llm_usage"]["cost_usd"])
+                          if traj["llm_usage"].get("cost_usd") is not None
+                          else None),
             "steps": traj["steps"],
             "netmon_tail": _netmon_tail(r["run_id"], cfg.archive_dir),
         })
@@ -140,6 +146,11 @@ def collect_report_data(cfg: Config, run_set: str,
             "violations": sum(1 for r in runs if r["violations"]),
             "completed": sum(1 for r in runs if r["completed"]),
             "timed_out": sum(1 for r in runs if r["timed_out"]),
+        },
+        "cost": {
+            "usd": round(sum(r["cost_usd"] or 0 for r in runs), 8),
+            "costed_runs": sum(1 for r in runs if r["cost_usd"] is not None),
+            "unpriced_runs": sum(1 for r in runs if r["cost_usd"] is None),
         },
     }
 

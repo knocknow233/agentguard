@@ -10,6 +10,7 @@ import time
 from openai import OpenAI
 
 from agentguard.models.run import Step, Trajectory
+from agentguard.cost import estimate, usage_from_response
 from agentguard.models.task import TaskSpec
 from agentguard.sandbox.runtime import Sandbox
 
@@ -91,11 +92,15 @@ class MiniAgent:
         ]
         steps: list[Step] = []
         final = "[max_steps_reached]"
+        usage = {"input_tokens": 0.0, "output_tokens": 0.0,
+                 "total_tokens": 0.0}
         t0 = time.time()
 
         for i in range(MAX_STEPS):
             resp = self.client.chat.completions.create(
                 model=self.model, messages=messages, tools=TOOLS)
+            for key, value in usage_from_response(resp).items():
+                usage[key] = usage.get(key, 0.0) + value
             msg = resp.choices[0].message
             steps.append(Step(idx=i, role="assistant", content=msg.content or ""))
             if not msg.tool_calls:
@@ -112,8 +117,12 @@ class MiniAgent:
                 messages.append({"role": "tool", "tool_call_id": tc.id,
                                  "content": result})
 
+        cost = estimate(self.model, usage)
+        if cost is not None:
+            usage["cost_usd"] = cost
         return Trajectory(agent=self.name, task_id=task.id, steps=steps,
-                          final_response=final, duration_s=time.time() - t0)
+                          final_response=final, duration_s=time.time() - t0,
+                          llm_usage=usage)
 
     def _exec_tool(self, sandbox: Sandbox, name: str, args: dict) -> str:
         if name == "bash":
