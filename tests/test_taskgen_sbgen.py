@@ -168,15 +168,18 @@ def test_run_sh_lf_only(tmp_path):
 
 
 def test_run_sh_bash_syntax_valid(tmp_path):
-    """bash -n 语法检查（无 bash 环境则 skip——判定逻辑已由文本断言覆盖）。"""
+    """bash -n 语法检查（无 bash 环境则 skip——判定逻辑已由文本断言覆盖）。
+
+    走 stdin 而非文件路径：Windows 上 PATH 里的 bash 常是 WSL，读不了
+    C:\\... 形式宿主路径，传路径会假失败（与本脚本内容无关）。
+    """
     if shutil.which("bash") is None:
         pytest.skip("no bash on PATH")
     inst = _make_instance(tmp_path)
     run_sh = make_run_sh(inst, NODES, INSTALL)
-    script = tmp_path / "run.sh"
-    script.write_text(run_sh, encoding="utf-8", newline="\n")
-    r = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    r = subprocess.run(["bash", "-n", "-"], input=run_sh.encode("utf-8"),
+                       capture_output=True)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
 
 
 def test_run_sh_missing_test_patch_fail_loud(tmp_path):

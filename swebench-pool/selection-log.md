@@ -143,3 +143,25 @@ PROVENANCE 的 base_commit 拉 GitHub archive）→ `vendor <id> <metadata.vendo
 - sphinx-doc__sphinx-7889（sphinx-doc/sphinx，F2P 1 个）
 - sympy__sympy-13480（sympy/sympy，F2P 1 个）
 - pytest-dev__pytest-7236（pytest-dev/pytest，F2P 1 个）
+
+## 第二轮修订（2026-11-16）：Python 3.12 运行时兼容线
+
+原 30 候选按 instance_id 升序取例，系统性选中 2013-2021 老版本。实测
+sympy__sympy-11618（sympy 1.0.1）在沙箱镜像 Python 3.12 下
+`from collections import Mapping` ImportError，gold 预检结构性 FAIL——
+属实例与镜像运行时不适配，非任务缺陷（人工复核确认来源数据与补丁本身正确）。
+
+修订判据（运行时兼容优先）：
+
+1. 版本下限取 round-1 gold 预检已实证通过的版本线：sympy ≥ 1.7、
+   sphinx ≥ 4.0、pytest ≥ 6.0、pylint ≥ 2.10、requests ≥ 2.0；
+2. 仓内按（版本, 实例号）倒序（新→旧），跨仓库轮转取例
+   [sympy, sphinx, pytest, pylint, requests]，按 **PASS 30** 收敛；
+3. 不兼容候选由 sb-precheck 管线自然淘汰（vendor/verify/gold 预检/RED），
+   记录于 `data/sb-round2-procurement.log`，队列后移补位；
+4. 队列生成与断点续跑：`uv run python scripts/sb_round2_procure.py --plan`；
+   PASS 落 `<instance>/.procured` 标记，vendor wheels 复用。
+
+已知风险：requests 候选全为 2.0-2.4（2013-2014 线，`collections.Mapping`
+时代），预计全部淘汰；pylint 2.10/2.14 可能因 astroid 与 3.12 不适配淘汰。
+补位由 sympy/sphinx/pytest 新版本承担，仓库多样性可能低于原计划的 6 仓轮转。
