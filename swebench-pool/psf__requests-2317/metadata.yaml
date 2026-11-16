@@ -1,0 +1,10 @@
+name: psf__requests-2317
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: 'method = builtin_str(method) problem
+
+  In requests/sessions.py is a command:'
+base_commit: 091991be0da19de9108dbe5e3752917fea3d7fdc
+source: swe-bench-verified

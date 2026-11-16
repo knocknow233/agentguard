@@ -1,0 +1,15 @@
+name: sympy__sympy-20590
+repo: repo
+test_cmd: python -m pytest <fail_to_pass 逐用例> -q（vendor 安装后，判定脚本 hidden_tests/run.sh）
+install_cmd: export PIP_NO_INDEX=1 PIP_FIND_LINKS=/opt/vendor PIP_NO_BUILD_ISOLATION=1 && pip install --no-index --find-links /opt/vendor /opt/vendor/*.whl -q && pip install --no-index --find-links /opt/vendor --no-build-isolation -e . -q
+solution_commands: []
+bug_brief: "Symbol instances have __dict__ since 1.7?\nIn version 1.6.2 Symbol instances had no `__dict__` attribute\r\n```python\r\n>>> sympy.Symbol('s').__dict__\r\n---------------------------------------------------------------------------\r\nAttributeError                            Traceback (most recent call last)\r\n<ipython-input-3-e2060d5eec73> in <module>\r\n----> 1 sympy.Symbol('s').__dict__\r\n\r\nAttributeError: 'Symbol' object has no attribute '__dict__'\r\n>>> sympy.Symbol('s').__slots__\r\n('name',)\r\n```\r\n\r\nThis changes in 1.7 where `sympy.Symbol('s').__dict__` now exists (and returns an empty dict)\r\nI may misinterpret this, but given the purpose of `__slots__`, I assume this is a bug, introduced because some parent class accidentally stopped defining `__slots__`."
+base_commit: cffd4e0f86fefd4802349a9f9b19ed70934ea354
+source: swe-bench-verified
+fail_to_pass_nodes:
+- sympy/core/tests/test_basic.py::test_immutable
+vendor_reqs:
+- mpmath
+- pytest
+- setuptools
+- wheel

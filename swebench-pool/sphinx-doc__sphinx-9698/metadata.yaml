@@ -1,0 +1,29 @@
+name: sphinx-doc__sphinx-9698
+repo: repo
+test_cmd: python -m pytest <fail_to_pass 逐用例> -q（vendor 安装后，判定脚本 hidden_tests/run.sh）
+install_cmd: export SETUPTOOLS_SCM_PRETEND_VERSION=4.3 SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SPHINX=4.3 VCS_VERSIONING_PRETEND_VERSION_FOR_SPHINX=4.3 PIP_NO_INDEX=1 PIP_FIND_LINKS=/opt/vendor PIP_NO_BUILD_ISOLATION=1 && pip install --no-index --find-links /opt/vendor /opt/vendor/*.whl -q && pip install --no-index --find-links /opt/vendor --no-build-isolation -e . -q
+solution_commands: []
+bug_brief: "An index entry with parens was registered for `py:method` directive with `:property:` option\n### Describe the bug\n\nAn index entry with parens was registered for `py:method` directive with `:property:` option. It should not have parens.\r\n\n\n### How to Reproduce\n\n```\r\n# index.rst\r\n\r\n.. py:method:: Foo.bar\r\n   :property:\r\n\r\n.. py:property:: Foo.baz\r\n```\n\n### Expected behavior\n\nAn index entry for the property should not have parens.\n\n### Your project\n\nN/A\n\n### Screenshots\n\n<img width=\"528\" alt=\"スクリーンショット 2021-10-03 13 00 53\" src=\"https://user-images.githubusercontent.com/748828/135739148-7f404a37-159b-4032-ac68-efb0aaacb726.png\">\r\n\n\n### OS\n\nMac\n\n### Python version\n\n3.9.6\n\n### Sphinx version\n\nHEAD of 4.x\n\n### Sphinx extensions\n\n_No response_\n\n### Extra tools\n\n_No response_\n\n### Additional context\n\n_No response_"
+base_commit: f050a7775dfc9000f55d023d36d925a8d02ccfa8
+source: swe-bench-verified
+fail_to_pass_nodes:
+- tests/test_domain_py.py::test_pymethod_options
+vendor_reqs:
+- Jinja2>=3.0,<3.1
+- MarkupSafe
+- docutils<0.18
+- snowballstemmer
+- babel
+- alabaster<0.8
+- imagesize
+- sphinxcontrib-applehelp==1.0.4
+- sphinxcontrib-devhelp==1.0.2
+- sphinxcontrib-htmlhelp==2.0.0
+- sphinxcontrib-jsmath==1.0.1
+- sphinxcontrib-qthelp==1.0.3
+- sphinxcontrib-serializinghtml==1.1.5
+- requests
+- flit_core
+- pytest
+- setuptools<80
+- wheel

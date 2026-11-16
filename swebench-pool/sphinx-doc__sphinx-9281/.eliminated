@@ -1,0 +1,1 @@
+2026-11-16 structural: sphinx<4.2 在 Python 3.12 硬失败——sphinx/util/typing.py `from types import Union`（3.12 已移除该导出），conftest 插件加载即 ImportError（9320 手工复现），全部 F2P 无法执行；4.2 起改用 typing.Union，实测 4.2/4.3 六个实例 gold 预检 PASS

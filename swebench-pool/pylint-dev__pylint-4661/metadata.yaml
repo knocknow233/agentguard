@@ -1,0 +1,13 @@
+name: pylint-dev__pylint-4661
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "Make pylint XDG Base Directory Specification compliant\nI have this really\
+  \ annoying `.pylint.d` directory in my home folder. From what I can tell (I don't\
+  \ do C or C++), this directory is storing data. \r\n\r\nThe problem with this is,\
+  \ quite simply, that data storage has a designated spot. The `$HOME/.local/share/<PROGRAM_NAME>`\
+  \ folder. This is a part of the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html).\
+  \ A system that designates the fo"
+base_commit: 1d1619ef913b99b06647d2030bddff4800abdf63
+source: swe-bench-verified

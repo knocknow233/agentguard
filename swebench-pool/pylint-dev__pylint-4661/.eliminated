@@ -1,0 +1,1 @@
+2026-11-16 (retro) vendor 锁定失败（reqs=dill platformdirs astroid>=2.7,<2.8 wrapt<1.14 isort<6 mccabe<0.8 tomlkit pytest py setuptools wheel）

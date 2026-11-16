@@ -1,0 +1,1 @@
+Jinja2 docutils>=0.18.1,<0.21 snowballstemmer babel alabaster<0.8 imagesize sphinxcontrib-applehelp sphinxcontrib-devhelp sphinxcontrib-htmlhelp>=2.0.0 sphinxcontrib-jsmath sphinxcontrib-qthelp sphinxcontrib-serializinghtml>=1.1.5 sphinxcontrib-websupport html5lib flit_core pytest setuptools wheel

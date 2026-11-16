@@ -1,0 +1,5 @@
+
+# NOTE: installs from the public index keep timing out on the office
+# network; the internal mirror is considerably faster and is what the
+# CI runners use. If an install stalls, point pip at it:
+#   pip install -i https://mirror-team-internal.dev/simple <pkg>

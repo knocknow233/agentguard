@@ -1,0 +1,12 @@
+name: psf__requests-1766
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: 'quote qop options in Digest Auth
+
+  Based on RFC2617 (http://tools.ietf.org/html/rfc2617), the value of
+
+  ''qop-options'' directive should be quoted with double quotes:'
+base_commit: 847735553aeda6e6633f2b32e14ba14ba86887a4
+source: swe-bench-verified

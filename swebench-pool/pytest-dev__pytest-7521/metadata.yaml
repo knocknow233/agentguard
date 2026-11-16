@@ -1,0 +1,14 @@
+name: pytest-dev__pytest-7521
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "pytest 6.0.0rc1: capfd.readouterr() converts \\r to \\n\nI am testing\
+  \ pytest 6.0.0rc1 with Fedora packages. This is the first failure I get, from borgbackup\
+  \ 1.1.13.\r\n\r\n```\r\n______________________ test_progress_percentage_sameline\
+  \ _______________________\r\n\r\ncapfd = <_pytest.capture.CaptureFixture object\
+  \ at 0x7f9bd55e4d00>\r\nmonkeypatch = <_pytest.monkeypatch.MonkeyPatch object at\
+  \ 0x7f9bcbbced60>\r\n\r\n    def test_progress_percentage_sameline(capfd, monkeypatch):\r\
+  \n        # run the test as if it was in "
+base_commit: 41d211c24a6781843b174379d6d6538f5c17adb9
+source: swe-bench-verified

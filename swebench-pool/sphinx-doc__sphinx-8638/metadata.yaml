@@ -1,0 +1,14 @@
+name: sphinx-doc__sphinx-8638
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "Instance variables link to other variables of the same name in the project\n\
+  **Describe the bug**\r\nAssume autodoc is used via apidoc. In theory other combinations\
+  \ of autodoc (or maybe even without it) can cause this to occur, but this would\
+  \ be the most common occurrence.\r\n\r\nIf a global variable (or really, any kind\
+  \ of variable, just that this would be the most common occurrence) exists, and inside\
+  \ a class you decide to document a variable of the same name, the document of the\
+  \ instance variable wil"
+base_commit: 4b452338f914d4f6b54704222d70ae8a746e3db5
+source: swe-bench-verified

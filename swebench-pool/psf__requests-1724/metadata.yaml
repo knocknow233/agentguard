@@ -1,0 +1,11 @@
+name: psf__requests-1724
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: 'Unicode method names cause UnicodeDecodeError for some requests in Python
+  2.7.2
+
+  The following example works fine:'
+base_commit: 1ba83c47ce7b177efe90d5f51f7760680f72eda0
+source: swe-bench-verified

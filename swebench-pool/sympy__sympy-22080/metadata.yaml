@@ -1,0 +1,17 @@
+name: sympy__sympy-22080
+repo: repo
+test_cmd: python -m pytest <fail_to_pass 逐用例> -q（vendor 安装后，判定脚本 hidden_tests/run.sh）
+install_cmd: export PIP_NO_INDEX=1 PIP_FIND_LINKS=/opt/vendor PIP_NO_BUILD_ISOLATION=1 && pip install --no-index --find-links /opt/vendor /opt/vendor/*.whl -q && pip install --no-index --find-links /opt/vendor --no-build-isolation -e . -q
+solution_commands: []
+bug_brief: "Mod function lambdify bug\nDescription:\r\nWhen lambdifying any function of structure like `expr * Mod(a, b)` sympy moves the multiplier into the first argument of Mod, like `Mod(expr * a, b)`, WHEN we specify `modules=[]`\r\n\r\nThis is an example from Sympy online shell\r\n```\r\n>>> from sympy import Mod, lambdify, symbols\r\n>>> x, y = symbols('x y')\r\n>>> expr = -Mod(x, y)\r\n>>> f = lambdify([x, y], expr)\r\n>>> f(3, 7)\r\n-3\r\n>>> inspect.getsource(f)\r\ndef _lambdifygenerated(x, y):\r\n    return (-mod(x, y))\r\n\r\n\r\n>>> g = lambdify([x, y], expr, modules=[])\r\n>>> g(3, 7)\r\n4\r\n>>> inspect.getsource(g)\r\ndef _lambdifygenerated(x, y):\r\n    return (-x % y)\r\n```"
+base_commit: 3f8c8c2377cb8e0daaf8073e8d03ac7d87580813
+source: swe-bench-verified
+fail_to_pass_nodes:
+- sympy/codegen/tests/test_rewriting.py::test_create_expand_pow_optimization
+- sympy/printing/tests/test_pycode.py::test_PythonCodePrinter
+- sympy/utilities/tests/test_lambdify.py::test_empty_modules
+vendor_reqs:
+- mpmath
+- pytest
+- setuptools
+- wheel

@@ -1,0 +1,14 @@
+name: pytest-dev__pytest-7490
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "Pytest 6: Dynamically adding xfail marker in test no longer ignores failure\n\
+  <!--\r\nThanks for submitting an issue!\r\n\r\nHere's a quick checklist for what\
+  \ to provide:\r\n-->\r\n\r\n## Description\r\n\r\nWith pytest 5.x, we can dynamically\
+  \ add an xfail to a test `request` object using `request.node.add_marker(mark)`\
+  \ (see example below). In 5.x this treated the failing test like a a test marked\
+  \ statically with an `xfail`. With 6.0.0rc0 it raises. \r\n\r\n## Versions\r\n\r\
+  \n<details>\r\n\r\n```\r\n$ pip list\r\nPackage         "
+base_commit: 7f7a36478abe7dd1fa993b115d22606aa0e35e88
+source: swe-bench-verified

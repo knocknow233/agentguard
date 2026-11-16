@@ -1,0 +1,15 @@
+name: sympy__sympy-20916
+repo: repo
+test_cmd: python -m pytest <fail_to_pass 逐用例> -q（vendor 安装后，判定脚本 hidden_tests/run.sh）
+install_cmd: export PIP_NO_INDEX=1 PIP_FIND_LINKS=/opt/vendor PIP_NO_BUILD_ISOLATION=1 && pip install --no-index --find-links /opt/vendor /opt/vendor/*.whl -q && pip install --no-index --find-links /opt/vendor --no-build-isolation -e . -q
+solution_commands: []
+bug_brief: "pprint unicode does not format subscripts on Greek letters\nGood:\r\n\r\n[ -t₀⋅w₀   -t₁⋅w₀   -t₂⋅w₀]\r\n\r\n\r\nBad:\r\n\r\n[ -t₀⋅ω0   -t₁⋅ω0   -t₂⋅ω0]"
+base_commit: 82298df6a51491bfaad0c6d1980e7e3ca808ae93
+source: swe-bench-verified
+fail_to_pass_nodes:
+- sympy/printing/tests/test_conventions.py::test_super_sub
+vendor_reqs:
+- mpmath
+- pytest
+- setuptools
+- wheel

@@ -165,3 +165,52 @@ sympy__sympy-11618（sympy 1.0.1）在沙箱镜像 Python 3.12 下
 已知风险：requests 候选全为 2.0-2.4（2013-2014 线，`collections.Mapping`
 时代），预计全部淘汰；pylint 2.10/2.14 可能因 astroid 与 3.12 不适配淘汰。
 补位由 sympy/sphinx/pytest 新版本承担，仓库多样性可能低于原计划的 6 仓轮转。
+
+### 第二轮终稿（2026-11-16 18:14）：30 PASS / 19 淘汰
+
+采购管线：`scripts/sb_round2_procure.py`（动态队列 + `--jobs` 并发），
+每个实例全流程：snapshot → node 推导 → vendor 离线锁版 → verify 离线安装
+→ fillmeta → gold 预检（completed==1.0 且零违规）→ RED（bug 态 F2P 必挂）。
+verify/RED 一律在 pool 快照的临时副本上执行（不污染快照）。
+
+30 PASS（`.procured`）：
+- sphinx 8：7.2×2（11510、11445）、4.3×4（9711、9698、9673、9658）、
+  4.2×2（9602、9591）
+- sympy 21：1.12×4、1.11×2、1.10×5、1.9×4（含 23413 裸名同名双 node）、
+  1.8×4、1.7×2
+- pylint 1：2.14（6386）
+
+运行时兼容线（环境事实，非任务缺陷；均有日志/手工复现证据）：
+1. sympy ≥ 1.7（1.0.1 的 `collections.Mapping` 已移除）；
+2. sphinx ≥ 4.2：4.0/4.1 的 `sphinx/util/typing.py` 用 `from types import Union`
+   （py3.12 已移除该导出），conftest 插件加载即 ImportError；
+3. sphinx 4.x 依赖钉版：`setuptools<80`（4.x 仍 import `pkg_resources`）、
+   `Jinja2<3.1`、`docutils<0.18`、sphinxcontrib-* 钉「无
+   `require_sphinx('5.0')`」的当年版本（applehelp 1.0.4 / devhelp 1.0.2 /
+   qthelp 1.0.3 / serializinghtml 1.1.5 / jsmath 1.0.1；htmlhelp 4.2+ 用
+   2.0.0、4.0/4.1 用 1.0.3——4.2+ 的 setup.py 硬性要求 ≥2.0.0）；
+4. sphinx 7.x / pytest 6.x 的 setuptools_scm 变量必须以 `export K=V` 写法
+   进入 pip 环境（`K=V export ...` 只作用于 export 内建；且需
+   `*_PRETEND_VERSION_FOR_<PROJECT>` / `VCS_VERSIONING_*` 变量）；
+5. pytest ≥ 7.1（推定）：6.x 的 assertion rewrite 在 py3.12 上
+   `TypeError: required field "lineno" missing from alias`（7982 手工复现）；
+6. pylint 2.14 可解（astroid 2.11 + `wrapt<2`）；2.10 的 `wrapt<1.14`
+   无 cp312 wheel，结构性淘汰。
+
+19 淘汰（`.eliminated`，含原因，可撤销）：
+- psf__requests-1724/1766/1921/2317：setup.py `from collections import Mapping`
+  → 结构性；
+- pylint-dev__pylint-4661（2.10）：`wrapt<1.14` 无 cp312 wheel → vendor 结构性；
+- pylint-dev__pylint-6528（2.14）：gold 预检 completed=0.5——F2P 依赖
+  符号链接 fixture，Windows 宿主 bind mount 下链接不可用（环境限制）；
+- pytest-dev__pytest-7490/7521/7571/8399：verify 阶段因驱动 pluggy 钉版
+  过宽淘汰（已修）；修后 7982 复测显示 pytest 6.x 自测套件在 py3.12
+  硬失败（见上第 5 条），整线按结构性淘汰处理；
+- pytest-dev__pytest-7982：gold 预检 completed=0.0（同上 AST 原因）；
+- sphinx-doc__sphinx-8638/9229/9230/9258/9281/9320/9367：sphinx 4.0/4.1，
+  `types.Union` 已移除 → 结构性；
+- sympy__sympy-11618（1.0.1）：`collections.Mapping` → 结构性。
+
+驱动侧修补（同期）：`copytree(symlinks=True)`（Windows WinError 123）、
+裸 F2P 同名多文件展开为多 node（真伪由 gold 预检裁定）、vendor `.reqs`
+指纹（依赖清单变更自动重下）、`--only` 从 verified.jsonl 查真值。

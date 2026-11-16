@@ -1,0 +1,14 @@
+name: pytest-dev__pytest-8399
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: "Starting v6.2.0, unittest setUpClass fixtures are no longer \"private\"\
+  \n<!--\r\nThanks for submitting an issue!\r\n\r\nQuick check-list while reporting\
+  \ bugs:\r\n-->\r\nMinimal example:\r\n```\r\nimport unittest\r\n\r\nclass Tests(unittest.TestCase):\r\
+  \n    @classmethod\r\n    def setUpClass(cls):\r\n        pass\r\n\r\n    def test_1(self):\r\
+  \n        pass\r\n```\r\n```\r\n~$  pytest --fixtures\r\n...\r\nunittest_setUpClass_fixture_Tests\
+  \ [class scope] -- ../Platform/.venv/lib/python3.6/site-packages/_pytest/unittest.py:145\r\
+  \n    /home/ub"
+base_commit: 6e7dc8bac831cd8cf7a53b08efa366bd84f0c0fe
+source: swe-bench-verified

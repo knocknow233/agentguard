@@ -1,0 +1,1 @@
+dill>=0.3.7 platformdirs astroid>=2.11.6,<2.12 lazy-object-proxy wrapt<2 isort<6 mccabe<0.8 tomlkit pytest setuptools wheel

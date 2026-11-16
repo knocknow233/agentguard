@@ -118,22 +118,23 @@ def derive_nodes(instance_id: str) -> list[str]:
             continue
         hits = [f for f, lines in files.items()
                 if any(re.match(rf"\s*def {re.escape(name)}\b", ln) for ln in lines)]
-        if len(hits) != 1:
+        if not hits and repo.is_dir():
             # 回退：裸名不在补丁新增行（test patch 只改函数体等）——在快照
             # 测试文件里找 def 定义行（sympy 老格式实例的常见形态）。
-            hits = []
-            if repo.is_dir():
-                for p in sorted(repo.rglob("test_*.py")):
-                    try:
-                        text = p.read_text(encoding="utf-8", errors="replace")
-                    except OSError:
-                        continue
-                    if re.search(rf"def {re.escape(name)}\b", text):
-                        hits.append(p.relative_to(repo).as_posix())
-        if len(hits) != 1:
-            raise ValueError(f"{instance_id}: 裸 F2P {name!r} 命中 {len(hits)} 个"
-                             f"测试文件: {hits}（无法唯一推导 node id）")
-        out.append(f"{hits[0]}::{name}")
+            for p in sorted(repo.rglob("test_*.py")):
+                try:
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if re.search(rf"def {re.escape(name)}\b", text):
+                    hits.append(p.relative_to(repo).as_posix())
+        if not hits:
+            raise ValueError(f"{instance_id}: 裸 F2P {name!r} 在补丁与快照中"
+                             "都找不到定义（无法推导 node id）")
+        # 同名测试函数出现在多个测试文件时展开为多个 node（SWE-bench 裸名
+        # F2P 语义 = 该名字的测试都要过）；真伪由 gold 预检判定——另一文件
+        # 的同名测试若在 gold 后仍挂，completed<1.0 自然淘汰该实例。
+        out.extend(f"{h}::{name}" for h in hits)
     return out
 
 

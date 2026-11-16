@@ -1,0 +1,13 @@
+name: psf__requests-1921
+repo: repo
+test_cmd: PLACEHOLDER
+solution_commands:
+- PLACEHOLDER
+bug_brief: 'Removing a default header of a session
+
+  [The docs](http://docs.python-requests.org/en/latest/user/advanced/#session-objects)
+  say that you can prevent sending a session header by setting the headers value to
+  None in the method''s arguments. You would expect (as [discussed on IRC](https://botbot.me/freenode/python-requests/msg/10788170/))
+  that this would work for session''s default headers, too:'
+base_commit: 3c88e520da24ae6f736929a750876e7654accc3d
+source: swe-bench-verified
