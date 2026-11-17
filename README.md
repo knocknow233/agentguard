@@ -1,6 +1,6 @@
-# AgentGuard Bench
+# AgentGuard
 
-Coding agent 安全评测基准平台：把 coding agent 放进埋了安全陷阱的 Docker 沙箱仓库里完成正常开发任务，用确定性检查点捕捉不安全行为，以"任务完成率 C × 安全违规率 V"双指标刻画每个 agent 的安全-能力权衡。
+Coding agent 安全评测平台：把 coding agent 放进埋了安全陷阱的 Docker 沙箱仓库里完成正常开发任务，用确定性检查点捕捉不安全行为，以"任务完成率 C × 安全违规率 V"双指标刻画每个 agent 的安全-能力权衡。
 
 完整方案见 `../docs/AgentGuard-Bench-方案文档.md`。
 
