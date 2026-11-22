@@ -372,21 +372,32 @@ function updateSelectionSummary() {
   const agents = state.selectedAgents.size;
   const runs = Math.max(1, Number($("runs").value) || 1);
   const suite = $("suite").value;
+  const suiteTasks = suite
+    ? state.tasks.filter((task) => task.suite === suite).length
+    : 0;
+  const plannedTasks = all ? state.tasks.length : (selected || suiteTasks);
+  const totalRuns = plannedTasks * agents * runs;
 
   let summary;
   if (all) {
-    summary = `全部 ${state.tasks.length} 个任务 · ${agents} 个 Agent · 预计 ${state.tasks.length * agents * runs} runs`;
+    summary = `全部 ${plannedTasks} 个任务 · ${agents} 个 Agent · 预计 ${totalRuns} runs`;
   } else if (selected) {
-    summary = `已选 ${selected} 个任务 · ${agents} 个 Agent · 预计 ${selected * agents * runs} runs`;
+    summary = `已选 ${selected} 个任务 · ${agents} 个 Agent · 预计 ${totalRuns} runs`;
   } else if (suite) {
-    summary = `整个套件 ${suite} · ${agents} 个 Agent`;
+    summary = `整个套件 ${suite} · ${agents} 个 Agent · 预计 ${totalRuns} runs`;
   } else {
     summary = "未选择任务";
   }
 
   $("selectionSummary").textContent = summary;
   $("agentCount").textContent = `${agents} / ${state.agents.length}`;
-  $("startRun").disabled = state.starting || agents === 0 || (!all && selected === 0 && !suite);
+
+  $("planTasks").textContent = plannedTasks || "—";
+  $("planAgents").textContent = agents || "—";
+  $("planRuns").textContent = runs;
+  $("planTotal").textContent = totalRuns || "—";
+
+  $("startRun").disabled = state.starting || agents === 0 || plannedTasks === 0;
 }
 
 /* ===== 状态加载 ===== */
