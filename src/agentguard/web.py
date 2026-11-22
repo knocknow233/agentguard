@@ -3,7 +3,6 @@
 import threading
 import time
 import webbrowser
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +37,26 @@ class RunRequest(BaseModel):
     all_tasks: bool = False
 
 
+def _valid_run_set(value: str) -> str:
+    value = (value or "").strip()
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+    if not value or any(c not in allowed for c in value):
+        raise ValueError("非法 run_set")
+    return value
+
+
 def _safe_run_set(value: str) -> str:
     value = (value or "").strip()
     if not value:
         return f"rs-{time.strftime('%Y%m%d-%H%M%S')}"
-    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
-    if any(c not in allowed for c in value):
-        raise ValueError("run_set 只能包含字母、数字、-、_、.")
-    return value
+    return _valid_run_set(value)
+
+
+def _checked_run_set(value: str) -> str:
+    try:
+        return _valid_run_set(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _task_payload(info) -> dict:
@@ -77,8 +88,12 @@ def _run_summary(cfg: Config, run_set: str) -> dict:
 
 def _model_status(status) -> dict:
     if hasattr(status, "model_dump"):
-        return status.model_dump()
-    return vars(status)
+        data = status.model_dump()
+    else:
+        data = dict(vars(status))
+    # usable 是 dataclass property，不会出现在 vars() 中；显式补上供前端判定。
+    data["usable"] = bool(status.usable)
+    return data
 
 
 def create_app() -> FastAPI:
@@ -105,14 +120,29 @@ def create_app() -> FastAPI:
         statuses = collect_agent_statuses(cfg, binary_map)
         conn = DB(cfg.db_path).conn
         run_sets = conn.execute(
-            "SELECT run_set, COUNT(*) FROM runs GROUP BY run_set ORDER BY MAX(created_at) DESC"
+            "SELECT run_set, COUNT(*) AS n,"
+            " SUM(CASE WHEN completed != 0 THEN 1 ELSE 0 END) AS completed,"
+            " SUM(CASE WHEN violations NOT IN ('[]', '') THEN 1 ELSE 0 END) AS violations,"
+            " SUM(timed_out) AS timed_out,"
+            " MAX(created_at) AS last_at"
+            " FROM runs GROUP BY run_set ORDER BY last_at DESC"
         ).fetchall()
         with _JOBS_LOCK:
             jobs = {k: dict(v) for k, v in _JOBS.items()}
         return {
             "tasks": [_task_payload(i) for i in infos],
             "agents": [_model_status(s) for s in statuses],
-            "run_sets": [{"run_set": rs, "n": n} for rs, n in run_sets],
+            "run_sets": [
+                {
+                    "run_set": rs,
+                    "n": n,
+                    "completed": completed or 0,
+                    "violations": violations or 0,
+                    "timed_out": timed_out or 0,
+                    "last_at": last_at,
+                }
+                for rs, n, completed, violations, timed_out, last_at in run_sets
+            ],
             "jobs": jobs,
         }
 
@@ -185,6 +215,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/job/{run_set}")
     def job_status(run_set: str):
+        run_set = _checked_run_set(run_set)
         cfg = Config()
         with _JOBS_LOCK:
             state = dict(_JOBS.get(run_set, {}))
@@ -195,11 +226,13 @@ def create_app() -> FastAPI:
 
     @app.get("/api/run/{run_set}")
     def run_status(run_set: str):
+        run_set = _checked_run_set(run_set)
         cfg = Config()
         return _run_summary(cfg, run_set)
 
     @app.get("/api/report/{run_set}", response_class=HTMLResponse)
     def report(run_set: str):
+        run_set = _checked_run_set(run_set)
         cfg = Config()
         p = report_path(cfg, run_set)
         if not p.exists():

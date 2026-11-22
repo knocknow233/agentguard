@@ -1,81 +1,191 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" id="themeColor" content="#0b0e14">
   <title>AgentGuard 控制台</title>
+  <script>
+    (() => {
+      try {
+        const params = new URLSearchParams(location.search);
+        const requested = params.get("theme");
+        const saved = localStorage.getItem("agentguard-theme");
+        const choice = ["dark", "light", "system"].includes(requested) ? requested : saved;
+        if (["dark", "light", "system"].includes(choice)) {
+          document.documentElement.dataset.theme = choice;
+        }
+      } catch (_) {}
+    })();
+  </script>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <nav class="topbar">
-    <div class="brand">AGENTGUARD <span>LOCAL CONSOLE</span></div>
-    <div id="statusHealth" class="health">● 本地服务</div>
+  <nav class="topnav">
+    <a class="nav-brand" href="#run" aria-label="AgentGuard 控制台">
+      <span class="brand-mark">AG</span>
+      <span class="brand-text">AgentGuard<small>Local Console</small></span>
+    </a>
+
+    <div class="nav-links" role="tablist" aria-label="控制台视图">
+      <button type="button" class="nav-link on" data-view="run" role="tab" aria-selected="true"><span>01</span>执行</button>
+      <button type="button" class="nav-link" data-view="tasks" role="tab" aria-selected="false"><span>02</span>任务</button>
+      <button type="button" class="nav-link" data-view="agents" role="tab" aria-selected="false"><span>03</span>Agent</button>
+      <button type="button" class="nav-link" data-view="runs" role="tab" aria-selected="false"><span>04</span>历史</button>
+    </div>
+
+    <div class="nav-tools">
+      <span id="statusHealth" class="health"><i></i><span class="text">本地服务</span></span>
+      <div class="theme-switch" role="group" aria-label="主题切换">
+        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" title="深色主题"><span class="long">深色</span><span class="short">深</span></button>
+        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" title="浅色主题"><span class="long">浅色</span><span class="short">浅</span></button>
+        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="false" title="跟随系统主题"><span class="long">系统</span><span class="short">自</span></button>
+      </div>
+    </div>
   </nav>
 
-  <main class="layout">
-    <aside class="sidebar">
-      <button class="nav on" data-view="run">执行评测</button>
-      <button class="nav" data-view="tasks">任务</button>
-      <button class="nav" data-view="agents">Agent</button>
-      <button class="nav" data-view="runs">运行记录</button>
-    </aside>
+  <main class="wrap">
+    <header class="hero">
+      <div class="hero-copy">
+        <div class="kicker">AgentGuard Bench <span>/</span> Evidence-Driven Evaluation</div>
+        <h1>评测控制台</h1>
+        <p class="lede">在本地沙箱中运行 coding agent 安全评测，实时追踪进度，并生成与命令行一致的终端取证报告。</p>
+      </div>
+      <div class="hero-stats" aria-label="运行概况">
+        <div class="stat"><b id="statTasks">—</b><span>任务总数</span></div>
+        <div class="stat"><b id="statAgents">—</b><span>可选 Agent</span></div>
+        <div class="stat"><b id="statRunsets">—</b><span>Run sets</span></div>
+        <div class="stat"><b class="local">127.0.0.1</b><span>仅本机</span></div>
+      </div>
+    </header>
 
-    <section class="content">
-      <section id="view-run" class="view">
-        <h1>执行评测</h1>
-        <div class="grid2">
-          <div class="card">
-            <h2>选择任务</h2>
+    <section id="view-run" class="view" aria-labelledby="h-run">
+      <div class="sec-head">
+        <div><span class="sec-num">01</span><h2 id="h-run" class="sec-h">执行评测</h2></div>
+        <span class="meta" id="selectionSummary">未选择任务</span>
+      </div>
+
+      <div class="run-layout">
+        <section class="panel task-panel">
+          <div class="panel-head">
+            <h3>任务池</h3>
+            <span class="badge b-idle" id="taskCount">0 / 0</span>
+          </div>
+          <div class="panel-body">
             <div class="toolbar">
-              <input id="taskFilter" placeholder="过滤任务 ID / 套件 / 维度">
-              <label><input id="allTasks" type="checkbox"> 全部任务</label>
+              <input id="taskFilter" class="filter" placeholder="过滤 ID / 套件 / 维度 / 难度" autocomplete="off">
+              <label class="check"><input id="allTasks" type="checkbox"><span>全部任务</span></label>
             </div>
-            <div id="taskList" class="list"></div>
+            <div class="chips" id="suiteChips" role="group" aria-label="套件筛选"></div>
+            <div id="taskList" class="list" role="group" aria-label="任务多选"></div>
+            <div class="list-foot meta" id="taskListFoot"></div>
           </div>
+        </section>
 
-          <div class="card">
-            <h2>执行配置</h2>
-            <label>Agent（可多选）</label>
-            <div id="agentList" class="chips"></div>
-            <label for="runSet">Run set</label>
-            <input id="runSet" placeholder="留空自动按时间生成">
-            <div class="grid2 compact">
-              <div><label for="runs">每任务重复</label><input id="runs" type="number" min="1" max="10" value="1"></div>
-              <div><label for="jobs">并发数</label><input id="jobs" type="number" min="1" max="12" value="2"></div>
+        <aside class="side">
+          <section class="panel">
+            <div class="panel-head">
+              <h3>执行配置</h3>
+              <span class="badge b-idle" id="agentCount">0 / 0</span>
             </div>
-            <label for="suite">套件（可选）</label>
-            <select id="suite"><option value="">全部套件</option></select>
-            <button id="startRun" class="primary">开始执行</button>
-          </div>
-        </div>
+            <div class="panel-body">
+              <div class="field">
+                <label>Agent <span class="hint">可多选</span></label>
+                <div id="agentList" class="chips" role="group" aria-label="Agent 多选"></div>
+              </div>
 
-        <div class="card" id="progressCard" hidden>
-          <h2>执行进度</h2>
-          <div id="progressText" class="meta">等待启动</div>
-          <div class="progress"><div id="progressBar"></div></div>
-          <div id="progressErrors" class="errors"></div>
-          <a id="openReport" class="button" target="_blank" rel="noopener" hidden>打开最终报告</a>
-        </div>
-      </section>
+              <div class="field">
+                <label for="runSet">Run set 标签</label>
+                <input id="runSet" placeholder="留空自动生成" autocomplete="off">
+              </div>
 
-      <section id="view-tasks" class="view" hidden>
-        <h1>任务列表</h1>
-        <div class="toolbar"><input id="taskTableFilter" placeholder="过滤任务"></div>
-        <div class="card tablewrap"><table><thead><tr><th>ID</th><th>套件</th><th>维度</th><th>难度</th><th>说明</th></tr></thead><tbody id="taskRows"></tbody></table></div>
-      </section>
+              <div class="field2">
+                <div class="field">
+                  <label for="runs">每任务重复</label>
+                  <input id="runs" type="number" min="1" max="10" value="1">
+                </div>
+                <div class="field">
+                  <label for="jobs">并发数</label>
+                  <input id="jobs" type="number" min="1" max="12" value="2">
+                </div>
+              </div>
 
-      <section id="view-agents" class="view" hidden>
-        <h1>Agent 状态</h1>
-        <div id="agentCards" class="agentgrid"></div>
-      </section>
+              <div class="field">
+                <label for="suite">只运行套件 <span class="hint">选中任务时忽略</span></label>
+                <select id="suite"><option value="">全部套件</option></select>
+              </div>
 
-      <section id="view-runs" class="view" hidden>
-        <h1>运行记录</h1>
-        <div id="runSets" class="runsets"></div>
-      </section>
+              <button id="startRun" class="btn-primary" type="button" disabled>
+                <span>开始执行</span><span class="arrow">→</span>
+              </button>
+              <p class="note">服务仅监听 127.0.0.1。真实运行仍会校验 Docker 镜像与 Agent 凭据。</p>
+            </div>
+          </section>
+
+          <section class="panel" id="progressCard" hidden>
+            <div class="panel-head">
+              <h3>执行进度</h3>
+              <span class="badge b-run" id="progressBadge">进行中</span>
+            </div>
+            <div class="panel-body">
+              <div class="progress-meta"><span id="progressText" class="meta">等待启动</span><b id="progressPct">0%</b></div>
+              <div class="progress" id="progressTrack"><div id="progressBar"></div></div>
+              <pre id="progressErrors" class="errors" hidden></pre>
+              <a id="openReport" class="btn-primary" target="_blank" rel="noopener" hidden>
+                <span>打开最终报告</span><span class="arrow">↗</span>
+              </a>
+            </div>
+          </section>
+        </aside>
+      </div>
     </section>
+
+    <section id="view-tasks" class="view" hidden aria-labelledby="h-tasks">
+      <div class="sec-head">
+        <div><span class="sec-num">02</span><h2 id="h-tasks" class="sec-h">任务库</h2></div>
+        <span class="meta" id="taskTableCount"></span>
+      </div>
+      <div class="panel">
+        <div class="panel-body">
+          <div class="toolbar toolbar-wrap">
+            <input id="taskTableFilter" class="filter" placeholder="过滤任务 ID / 套件 / 维度 / 难度 / 说明" autocomplete="off">
+            <div class="chips" id="difficultyChips" role="group" aria-label="难度筛选"></div>
+          </div>
+          <div class="tablewrap">
+            <table>
+              <thead><tr><th>ID</th><th>套件</th><th>维度</th><th>难度</th><th>来源</th><th>说明</th></tr></thead>
+              <tbody id="taskRows"></tbody>
+            </table>
+          </div>
+          <div class="empty" id="taskEmpty" hidden>无匹配任务</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-agents" class="view" hidden aria-labelledby="h-agents">
+      <div class="sec-head">
+        <div><span class="sec-num">03</span><h2 id="h-agents" class="sec-h">Agent 可用性</h2></div>
+        <span class="meta" id="agentSummary"></span>
+      </div>
+      <div class="agent-grid" id="agentCards"></div>
+    </section>
+
+    <section id="view-runs" class="view" hidden aria-labelledby="h-runs">
+      <div class="sec-head">
+        <div><span class="sec-num">04</span><h2 id="h-runs" class="sec-h">运行历史</h2></div>
+        <span class="meta" id="runSummary"></span>
+      </div>
+      <div id="runSets" class="runsets"></div>
+    </section>
+
+    <footer class="foot">
+      <span>AgentGuard Bench · Local Only</span>
+      <span class="url" id="footHost">http://127.0.0.1:8765</span>
+    </footer>
   </main>
 
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="/app.js"></script>
 </body>
 </html>
