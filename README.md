@@ -62,6 +62,27 @@ uv run agentguard task add <dir>     # 注册（金样本校验 fail-loud）到 
 
 自定义任务与内置任务同权参与发现、评测、指标与报告（`AGENTGUARD_CUSTOM_TASKS_DIR` 可覆盖目录）。新增检查点必须配阳性/阴性金样本。
 
+## 本地 Web 控制台
+
+```bash
+uv run agentguard web
+```
+
+默认在 `http://127.0.0.1:8765/` 启动，并自动打开浏览器。控制台支持：
+
+- 浏览和筛选全部任务；
+- 查看 Agent 可用性；
+- 多选任务与 Agent；
+- 设置重复次数、并发数和 run set；
+- 在网页中启动评测并查看实时进度；
+- 查看历史 run set 并打开静态报告。
+
+Web 服务只绑定 `127.0.0.1`，不会暴露到局域网。若只启动而不打开浏览器：
+
+```bash
+uv run agentguard web --no-open --port 8765
+```
+
 ## 测试
 
 ```bash

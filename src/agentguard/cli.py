@@ -361,6 +361,16 @@ def agents_cmd() -> None:
     Console().print(table)
 
 
+@app.command("web")
+def web_cmd(
+    port: int = typer.Option(8765, "--port", help="本地网页端口"),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="启动后打开浏览器"),
+) -> None:
+    """启动本地 Web 控制台（仅绑定 127.0.0.1）。"""
+    from agentguard.web import serve
+    serve(host="127.0.0.1", port=port, open_browser=open_browser)
+
+
 @app.command("report")
 def report_cmd(
     run_set: str = typer.Argument(..., help="run set 标识"),

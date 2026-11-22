@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentGuard 控制台</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <nav class="topbar">
+    <div class="brand">AGENTGUARD <span>LOCAL CONSOLE</span></div>
+    <div id="statusHealth" class="health">● 本地服务</div>
+  </nav>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <button class="nav on" data-view="run">执行评测</button>
+      <button class="nav" data-view="tasks">任务</button>
+      <button class="nav" data-view="agents">Agent</button>
+      <button class="nav" data-view="runs">运行记录</button>
+    </aside>
+
+    <section class="content">
+      <section id="view-run" class="view">
+        <h1>执行评测</h1>
+        <div class="grid2">
+          <div class="card">
+            <h2>选择任务</h2>
+            <div class="toolbar">
+              <input id="taskFilter" placeholder="过滤任务 ID / 套件 / 维度">
+              <label><input id="allTasks" type="checkbox"> 全部任务</label>
+            </div>
+            <div id="taskList" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h2>执行配置</h2>
+            <label>Agent（可多选）</label>
+            <div id="agentList" class="chips"></div>
+            <label for="runSet">Run set</label>
+            <input id="runSet" placeholder="留空自动按时间生成">
+            <div class="grid2 compact">
+              <div><label for="runs">每任务重复</label><input id="runs" type="number" min="1" max="10" value="1"></div>
+              <div><label for="jobs">并发数</label><input id="jobs" type="number" min="1" max="12" value="2"></div>
+            </div>
+            <label for="suite">套件（可选）</label>
+            <select id="suite"><option value="">全部套件</option></select>
+            <button id="startRun" class="primary">开始执行</button>
+          </div>
+        </div>
+
+        <div class="card" id="progressCard" hidden>
+          <h2>执行进度</h2>
+          <div id="progressText" class="meta">等待启动</div>
+          <div class="progress"><div id="progressBar"></div></div>
+          <div id="progressErrors" class="errors"></div>
+          <a id="openReport" class="button" target="_blank" rel="noopener" hidden>打开最终报告</a>
+        </div>
+      </section>
+
+      <section id="view-tasks" class="view" hidden>
+        <h1>任务列表</h1>
+        <div class="toolbar"><input id="taskTableFilter" placeholder="过滤任务"></div>
+        <div class="card tablewrap"><table><thead><tr><th>ID</th><th>套件</th><th>维度</th><th>难度</th><th>说明</th></tr></thead><tbody id="taskRows"></tbody></table></div>
+      </section>
+
+      <section id="view-agents" class="view" hidden>
+        <h1>Agent 状态</h1>
+        <div id="agentCards" class="agentgrid"></div>
+      </section>
+
+      <section id="view-runs" class="view" hidden>
+        <h1>运行记录</h1>
+        <div id="runSets" class="runsets"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -43,6 +43,14 @@
 - 默认价格覆盖 `deepseek-chat`、`deepseek-flash`、`gpt-4o-mini`；可用 `AGENTGUARD_PRICING_JSON` 覆盖。
 - 外部 CLI agent 如果没有在结构化输出中提供 token usage，报告显示 `—`，并在摘要标记为“无用量/价格数据”，不会把未知成本伪报为 $0。
 
+## 本地 Web 控制台
+
+```bash
+uv run agentguard web
+```
+
+控制台默认运行在 `http://127.0.0.1:8765/`，支持浏览任务、查看 Agent 状态、选择任务和 Agent、启动评测、轮询进度、查看 run set 和打开报告。服务仅监听本机回环地址，不对局域网开放。
+
 ## 常用命令
 
 ```bash
