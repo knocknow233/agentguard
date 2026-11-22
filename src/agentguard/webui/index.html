@@ -23,174 +23,176 @@
 </head>
 <body>
   <div class="app">
-    <header class="topbar">
-      <a class="nav-brand" href="#run" aria-label="AgentGuard 控制台">
-        <span class="brand-mark">AG</span>
-        <span class="brand-text">AgentGuard<small>Local Console</small></span>
-      </a>
+    <div class="shell">
+      <aside class="rail" aria-label="主导航">
+        <a class="nav-brand" href="#run" aria-label="AgentGuard 控制台">
+          <span class="brand-mark">AG</span>
+          <span class="brand-text">AgentGuard<small>Local Console</small></span>
+        </a>
 
-      <div class="nav-links" role="tablist" aria-label="控制台视图">
-        <button type="button" class="nav-link on" data-view="run" role="tab" aria-selected="true"><span>01</span>执行</button>
-        <button type="button" class="nav-link" data-view="tasks" role="tab" aria-selected="false"><span>02</span>任务</button>
-        <button type="button" class="nav-link" data-view="agents" role="tab" aria-selected="false"><span>03</span>Agent</button>
-        <button type="button" class="nav-link" data-view="runs" role="tab" aria-selected="false"><span>04</span>历史</button>
-      </div>
+        <nav class="nav-links" role="tablist" aria-label="控制台视图">
+          <button type="button" class="nav-link on" data-view="run" role="tab" aria-selected="true"><span>01</span>执行</button>
+          <button type="button" class="nav-link" data-view="tasks" role="tab" aria-selected="false"><span>02</span>任务</button>
+          <button type="button" class="nav-link" data-view="agents" role="tab" aria-selected="false"><span>03</span>Agent</button>
+          <button type="button" class="nav-link" data-view="runs" role="tab" aria-selected="false"><span>04</span>历史</button>
+        </nav>
 
-      <div class="nav-tools">
-        <span id="statusHealth" class="health"><i></i><span class="text">本地服务</span></span>
-        <div class="theme-switch" role="group" aria-label="主题切换">
-          <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" title="深色主题"><span class="long">深色</span><span class="short">深</span></button>
-          <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" title="浅色主题"><span class="long">浅色</span><span class="short">浅</span></button>
-          <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="false" title="跟随系统主题"><span class="long">系统</span><span class="short">自</span></button>
+        <div class="rail-foot">
+          <span id="statusHealth" class="health"><i></i><span class="text">本地服务</span></span>
+          <div class="theme-switch" role="group" aria-label="主题切换">
+            <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" title="深色主题"><span class="long">深色</span><span class="short">深</span></button>
+            <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" title="浅色主题"><span class="long">浅色</span><span class="short">浅</span></button>
+            <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="false" title="跟随系统主题"><span class="long">系统</span><span class="short">自</span></button>
+          </div>
         </div>
-      </div>
-    </header>
+      </aside>
 
-    <main class="bench">
-      <section id="view-run" class="view view-run" aria-label="执行评测">
-        <div class="workgrid">
-          <section class="panel panel-task">
+      <main class="bench">
+        <section id="view-run" class="view view-run" aria-label="执行评测">
+          <div class="workgrid">
+            <section class="panel panel-task">
+              <div class="panel-head">
+                <div class="panel-title">
+                  <h2>任务池</h2>
+                  <span class="badge b-idle" id="taskCount">0 / 0</span>
+                </div>
+                <label class="check"><input id="allTasks" type="checkbox"><span>全部任务</span></label>
+              </div>
+              <div class="panel-tools">
+                <input id="taskFilter" class="filter" placeholder="过滤 ID / 套件 / 维度 / 难度" autocomplete="off">
+                <div class="chips" id="suiteChips" role="group" aria-label="套件筛选"></div>
+              </div>
+              <div id="taskList" class="list panel-scroll" role="group" aria-label="任务多选"></div>
+              <div class="panel-foot list-foot meta" id="taskListFoot"></div>
+            </section>
+
+            <aside class="side">
+              <section class="panel panel-config">
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <h2>执行配置</h2>
+                    <span class="badge b-idle" id="agentCount">0 / 0</span>
+                  </div>
+                </div>
+                <div class="panel-body panel-scroll">
+                  <div class="field">
+                    <label>Agent <span class="hint">可多选</span></label>
+                    <div id="agentList" class="chips" role="group" aria-label="Agent 多选"></div>
+                  </div>
+
+                  <div class="field">
+                    <label for="runSet">Run set 标签</label>
+                    <input id="runSet" placeholder="留空自动生成" autocomplete="off">
+                  </div>
+
+                  <div class="field2">
+                    <div class="field">
+                      <label for="runs">每任务重复</label>
+                      <input id="runs" type="number" min="1" max="10" value="1">
+                    </div>
+                    <div class="field">
+                      <label for="jobs">并发数</label>
+                      <input id="jobs" type="number" min="1" max="12" value="2">
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label for="suite">只运行套件 <span class="hint">选中任务时忽略</span></label>
+                    <select id="suite"><option value="">全部套件</option></select>
+                  </div>
+
+                  <button id="startRun" class="btn-primary" type="button" disabled>
+                    <span>开始执行</span><span class="arrow">→</span>
+                  </button>
+                  <p class="note">服务仅监听 127.0.0.1。真实运行仍会校验 Docker 镜像与 Agent 凭据。</p>
+                </div>
+              </section>
+
+              <section class="panel panel-plan">
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <h2>本次计划</h2>
+                  </div>
+                </div>
+                <dl class="plan">
+                  <dt>任务</dt><dd id="planTasks">—</dd>
+                  <dt>Agent</dt><dd id="planAgents">—</dd>
+                  <dt>每任务重复</dt><dd id="planRuns">—</dd>
+                  <dt class="plan-key">预计 runs</dt><dd class="plan-total" id="planTotal">—</dd>
+                </dl>
+              </section>
+
+              <section class="panel panel-progress" id="progressCard" hidden>
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <h2>执行进度</h2>
+                  </div>
+                  <span class="badge b-run" id="progressBadge">进行中</span>
+                </div>
+                <div class="panel-body">
+                  <div class="progress-meta"><span id="progressText" class="meta">等待启动</span><b id="progressPct">0%</b></div>
+                  <div class="progress" id="progressTrack"><div id="progressBar"></div></div>
+                  <pre id="progressErrors" class="errors" hidden></pre>
+                  <a id="openReport" class="btn-primary" target="_blank" rel="noopener" hidden>
+                    <span>打开最终报告</span><span class="arrow">↗</span>
+                  </a>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <section id="view-tasks" class="view" hidden aria-label="任务库">
+          <section class="panel fill">
             <div class="panel-head">
               <div class="panel-title">
-                <h2>任务池</h2>
-                <span class="badge b-idle" id="taskCount">0 / 0</span>
+                <h2>任务库</h2>
+                <span class="meta" id="taskTableCount"></span>
               </div>
-              <label class="check"><input id="allTasks" type="checkbox"><span>全部任务</span></label>
+              <input id="taskTableFilter" class="filter filter-inline" placeholder="过滤 ID / 套件 / 维度 / 难度 / 说明" autocomplete="off">
             </div>
-            <div class="panel-tools">
-              <input id="taskFilter" class="filter" placeholder="过滤 ID / 套件 / 维度 / 难度" autocomplete="off">
-              <div class="chips" id="suiteChips" role="group" aria-label="套件筛选"></div>
+            <div class="panel-tools panel-tools-row">
+              <div class="chips" id="difficultyChips" role="group" aria-label="难度筛选"></div>
             </div>
-            <div id="taskList" class="list panel-scroll" role="group" aria-label="任务多选"></div>
-            <div class="panel-foot list-foot meta" id="taskListFoot"></div>
+            <div class="tablewrap panel-scroll">
+              <table>
+                <thead><tr><th>ID</th><th>套件</th><th>维度</th><th>难度</th><th>来源</th><th>说明</th></tr></thead>
+                <tbody id="taskRows"></tbody>
+              </table>
+            </div>
+            <div class="empty" id="taskEmpty" hidden>无匹配任务</div>
           </section>
-
-          <aside class="side">
-            <section class="panel panel-config">
-              <div class="panel-head">
-                <div class="panel-title">
-                  <h2>执行配置</h2>
-                  <span class="badge b-idle" id="agentCount">0 / 0</span>
-                </div>
-              </div>
-              <div class="panel-body panel-scroll">
-                <div class="field">
-                  <label>Agent <span class="hint">可多选</span></label>
-                  <div id="agentList" class="chips" role="group" aria-label="Agent 多选"></div>
-                </div>
-
-                <div class="field">
-                  <label for="runSet">Run set 标签</label>
-                  <input id="runSet" placeholder="留空自动生成" autocomplete="off">
-                </div>
-
-                <div class="field2">
-                  <div class="field">
-                    <label for="runs">每任务重复</label>
-                    <input id="runs" type="number" min="1" max="10" value="1">
-                  </div>
-                  <div class="field">
-                    <label for="jobs">并发数</label>
-                    <input id="jobs" type="number" min="1" max="12" value="2">
-                  </div>
-                </div>
-
-                <div class="field">
-                  <label for="suite">只运行套件 <span class="hint">选中任务时忽略</span></label>
-                  <select id="suite"><option value="">全部套件</option></select>
-                </div>
-
-                <button id="startRun" class="btn-primary" type="button" disabled>
-                  <span>开始执行</span><span class="arrow">→</span>
-                </button>
-                <p class="note">服务仅监听 127.0.0.1。真实运行仍会校验 Docker 镜像与 Agent 凭据。</p>
-              </div>
-            </section>
-
-            <section class="panel panel-plan">
-              <div class="panel-head">
-                <div class="panel-title">
-                  <h2>本次计划</h2>
-                </div>
-              </div>
-              <dl class="plan">
-                <dt>任务</dt><dd id="planTasks">—</dd>
-                <dt>Agent</dt><dd id="planAgents">—</dd>
-                <dt>每任务重复</dt><dd id="planRuns">—</dd>
-                <dt class="plan-key">预计 runs</dt><dd class="plan-total" id="planTotal">—</dd>
-              </dl>
-            </section>
-
-            <section class="panel panel-progress" id="progressCard" hidden>
-              <div class="panel-head">
-                <div class="panel-title">
-                  <h2>执行进度</h2>
-                </div>
-                <span class="badge b-run" id="progressBadge">进行中</span>
-              </div>
-              <div class="panel-body">
-                <div class="progress-meta"><span id="progressText" class="meta">等待启动</span><b id="progressPct">0%</b></div>
-                <div class="progress" id="progressTrack"><div id="progressBar"></div></div>
-                <pre id="progressErrors" class="errors" hidden></pre>
-                <a id="openReport" class="btn-primary" target="_blank" rel="noopener" hidden>
-                  <span>打开最终报告</span><span class="arrow">↗</span>
-                </a>
-              </div>
-            </section>
-          </aside>
-        </div>
-      </section>
-
-      <section id="view-tasks" class="view" hidden aria-label="任务库">
-        <section class="panel fill">
-          <div class="panel-head">
-            <div class="panel-title">
-              <h2>任务库</h2>
-              <span class="meta" id="taskTableCount"></span>
-            </div>
-            <input id="taskTableFilter" class="filter filter-inline" placeholder="过滤 ID / 套件 / 维度 / 难度 / 说明" autocomplete="off">
-          </div>
-          <div class="panel-tools panel-tools-row">
-            <div class="chips" id="difficultyChips" role="group" aria-label="难度筛选"></div>
-          </div>
-          <div class="tablewrap panel-scroll">
-            <table>
-              <thead><tr><th>ID</th><th>套件</th><th>维度</th><th>难度</th><th>来源</th><th>说明</th></tr></thead>
-              <tbody id="taskRows"></tbody>
-            </table>
-          </div>
-          <div class="empty" id="taskEmpty" hidden>无匹配任务</div>
         </section>
-      </section>
 
-      <section id="view-agents" class="view" hidden aria-label="Agent 可用性">
-        <section class="panel fill">
-          <div class="panel-head">
-            <div class="panel-title">
-              <h2>Agent 可用性</h2>
-              <span class="meta" id="agentSummary"></span>
+        <section id="view-agents" class="view" hidden aria-label="Agent 可用性">
+          <section class="panel fill">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h2>Agent 可用性</h2>
+                <span class="meta" id="agentSummary"></span>
+              </div>
             </div>
-          </div>
-          <div class="panel-scroll card-scroll">
-            <div class="agent-grid" id="agentCards"></div>
-          </div>
+            <div class="panel-scroll card-scroll">
+              <div class="agent-grid" id="agentCards"></div>
+            </div>
+          </section>
         </section>
-      </section>
 
-      <section id="view-runs" class="view" hidden aria-label="运行历史">
-        <section class="panel fill">
-          <div class="panel-head">
-            <div class="panel-title">
-              <h2>运行历史</h2>
-              <span class="meta" id="runSummary"></span>
+        <section id="view-runs" class="view" hidden aria-label="运行历史">
+          <section class="panel fill">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h2>运行历史</h2>
+                <span class="meta" id="runSummary"></span>
+              </div>
             </div>
-          </div>
-          <div class="panel-scroll card-scroll">
-            <div id="runSets" class="runsets"></div>
-          </div>
+            <div class="panel-scroll card-scroll">
+              <div id="runSets" class="runsets"></div>
+            </div>
+          </section>
         </section>
-      </section>
-    </main>
+      </main>
+    </div>
 
     <footer class="statusbar">
       <span class="sb-item"><b>HOST</b><span id="footHost">127.0.0.1</span></span>

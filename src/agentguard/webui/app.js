@@ -641,6 +641,9 @@ $("runSets").addEventListener("click", (event) => {
 /* ===== 初始化 ===== */
 applyTheme(document.documentElement.dataset.theme || "system", false);
 showView(location.hash.replace(/^#/, "") || "run");
+window.addEventListener("hashchange", () => {
+  showView(location.hash.replace(/^#/, "") || "run");
+});
 const footHost = $("footHost");
 if (footHost) footHost.textContent = location.origin;
 

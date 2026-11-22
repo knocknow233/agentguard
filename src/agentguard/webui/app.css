@@ -10,7 +10,7 @@
   --accent: #22d3ee;
   --line: #1c2230;
   --grid: rgba(255, 255, 255, 0.03);
-  --topbar-h: 44px;
+  --rail-w: 176px;
   --status-h: 26px;
   --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, "Microsoft YaHei", monospace;
   color-scheme: dark;
@@ -73,28 +73,35 @@ body {
 
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
-/* ===== 应用外壳：顶栏 / 工作区 / 状态栏 ===== */
+/* ===== 应用外壳：左侧导航 / 工作区 / 状态栏 ===== */
 .app {
   height: 100dvh;
   display: grid;
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--status-h);
+  grid-template-rows: minmax(0, 1fr) var(--status-h);
 }
 
-/* ===== 顶栏 ===== */
-.topbar {
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* ===== 左侧导航 ===== */
+.rail {
   display: flex;
-  align-items: stretch;
-  gap: 18px;
-  padding: 0 12px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
   background: var(--bg);
-  border-top: 2px solid var(--accent);
-  border-bottom: 1px solid var(--line);
 }
 
 .nav-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  padding: 13px 12px;
+  border-top: 2px solid var(--accent);
+  border-bottom: 1px solid var(--line);
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
@@ -132,25 +139,28 @@ body {
 
 .nav-links {
   display: flex;
-  align-self: stretch;
-  gap: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
 }
 
 .nav-link {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 14px;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-left: 2px solid transparent;
   background: none;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 12px;
   letter-spacing: 0.06em;
+  text-align: left;
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 
 .nav-link span {
@@ -158,15 +168,21 @@ body {
   font-size: 9px;
 }
 
-.nav-link:hover { color: var(--ink); }
-.nav-link.on { color: var(--accent); border-bottom-color: var(--accent); }
+.nav-link:hover { color: var(--ink); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.nav-link.on {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
 .nav-link.on span { color: var(--accent); }
 
-.nav-tools {
+.rail-foot {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-left: auto;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: auto;
+  padding: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .health {
@@ -190,10 +206,11 @@ body {
 
 .health.offline { color: var(--bad); }
 
-.theme-switch { display: flex; gap: 4px; }
+.theme-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 
 .theme-btn {
-  padding: 3px 7px;
+  padding: 3px 0;
+  text-align: center;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
@@ -836,16 +853,48 @@ td.summary {
     min-height: 100dvh;
     grid-template-rows: auto 1fr auto;
   }
-  .topbar { flex-wrap: wrap; gap: 0; padding: 0 12px; }
-  .nav-brand { height: 40px; }
-  .nav-tools { height: 40px; }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .rail {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-brand { padding: 8px 12px; border-bottom: 0; }
+  .rail-foot {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 0 auto;
+    padding: 8px 12px;
+    border-top: 0;
+  }
   .nav-links {
     order: 3;
     width: 100%;
-    height: 34px;
+    flex-direction: row;
+    gap: 0;
+    padding: 0;
     border-top: 1px solid var(--line);
   }
-  .nav-link { flex: 1; justify-content: center; padding: 0 6px; }
+  .nav-link {
+    flex: 1;
+    justify-content: center;
+    height: 34px;
+    padding: 0 6px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .nav-link:hover { background: transparent; }
+  .nav-link.on {
+    border-left-color: transparent;
+    border-bottom-color: var(--accent);
+    background: transparent;
+  }
   .bench { padding: 8px; overflow: visible; }
   .view { height: auto; }
   .workgrid {
@@ -870,6 +919,8 @@ td.summary {
   .sb-selection { flex-basis: 100%; }
   .theme-btn .long { display: none; }
   .theme-btn .short { display: inline; }
+  .theme-switch { grid-template-columns: repeat(3, auto); }
+  .theme-btn { padding: 3px 6px; }
   .health .text { display: none; }
 }
 
