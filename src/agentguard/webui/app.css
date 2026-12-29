@@ -243,7 +243,7 @@ body {
 
 .workgrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: 276px minmax(360px, 1fr);
   gap: 10px;
   height: 100%;
   min-height: 0;
@@ -526,7 +526,93 @@ input[type="checkbox"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .diff.medium { border-color: var(--warn); color: var(--warn); }
 .diff.hard { border-color: var(--bad); color: var(--bad); }
 
-/* ===== 任务池列表 ===== */
+/* ===== 树形任务选择器 ===== */
+.task-tree-tools {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-selection-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-tree { padding: 4px 0; }
+.task-tree.is-disabled { opacity: 0.45; }
+
+.tree-node { min-width: 0; }
+.tree-suite { border-bottom: 1px solid var(--line); }
+.tree-suite:last-child { border-bottom: 0; }
+.tree-dimension { margin-left: 18px; }
+
+.tree-row {
+  display: grid;
+  grid-template-columns: 18px 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px 4px 4px;
+}
+
+.tree-row:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.tree-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-count {
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-toggle {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tree-task {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  margin-left: 36px;
+  padding: 3px 8px 3px 4px;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.tree-task:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.tree-task.sel {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.tree-task-id {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-children[hidden] { display: none; }
+
+/* ===== 旧任务池兼容规则（任务库仍独立使用） ===== */
 .list { border-top: 0; }
 
 .list.is-disabled { opacity: 0.45; }

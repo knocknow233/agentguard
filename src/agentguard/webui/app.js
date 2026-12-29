@@ -15,7 +15,6 @@ const state = {
   jobs: {},
   selectedTasks: new Set(),
   selectedAgents: new Set(),
-  activeSuite: "",
   difficulty: "",
   loaded: false,
   starting: false,
@@ -179,9 +178,6 @@ function renderStats() {
 /* ===== 套件筛选 ===== */
 function renderSuiteControls() {
   const suites = [...new Set(state.tasks.map((task) => task.suite).filter(Boolean))].sort();
-  if (state.activeSuite && !suites.includes(state.activeSuite)) {
-    state.activeSuite = "";
-  }
 
   const select = $("suite");
   const current = select.value;
@@ -189,19 +185,7 @@ function renderSuiteControls() {
     suites.map((suite) => `<option value="${esc(suite)}">${esc(suite)}</option>`).join("");
   select.value = suites.includes(current) ? current : "";
 
-  const counts = new Map();
-  state.tasks.forEach((task) => {
-    if (!task.suite) return;
-    counts.set(task.suite, (counts.get(task.suite) || 0) + 1);
-  });
-  const chips = [
-    `<button type="button" class="chip ${state.activeSuite ? "" : "on"}" data-suite="" aria-pressed="${state.activeSuite ? "false" : "true"}">全部 ${state.tasks.length}</button>`,
-    ...suites.map((suite) => {
-      const on = state.activeSuite === suite;
-      return `<button type="button" class="chip ${on ? "on" : ""}" data-suite="${esc(suite)}" aria-pressed="${on}" title="${esc(suite)} · ${counts.get(suite) || 0} 个任务">${esc(suite)} ${counts.get(suite) || 0}</button>`;
-    }),
-  ];
-  $("suiteChips").innerHTML = chips.join("");
+  // 套件勾选已由任务树承载；下拉框仅保留整套执行入口。
 }
 
 /* ===== 任务池 ===== */
@@ -216,38 +200,85 @@ function taskMatches(task, text, suite, difficulty) {
 
 function filteredRunTasks() {
   const text = ($("taskFilter").value || "").trim().toLowerCase();
-  return state.tasks.filter((task) => taskMatches(task, text, state.activeSuite, ""));
+  return state.tasks.filter((task) => taskMatches(task, text, "", ""));
 }
 
 function renderTaskListFoot() {
   const all = $("allTasks").checked;
   const items = filteredRunTasks();
   $("taskListFoot").textContent = all
-    ? `显示 ${items.length} / ${state.tasks.length} 个任务 · 全部任务已启用`
-    : `显示 ${items.length} / ${state.tasks.length} 个任务 · 已选 ${state.selectedTasks.size} 个`;
+    ? `全库 ${state.tasks.length} 个任务`
+    : `已选 ${state.selectedTasks.size} / ${items.length} 个任务`;
 }
 
 function renderTaskList() {
-  const list = $("taskList");
-  const scrollTop = list.scrollTop;
+  const tree = $("taskTree");
+  const scrollTop = tree.scrollTop;
   const all = $("allTasks").checked;
-  const items = filteredRunTasks();
+  const text = ($("taskFilter").value || "").trim().toLowerCase();
+  const items = state.tasks.filter((task) => {
+    const haystack = [task.id, task.suite, task.dimension, task.difficulty, task.summary]
+      .join(" ").toLowerCase();
+    return !text || haystack.includes(text);
+  });
 
   $("taskCount").textContent = `${items.length} / ${state.tasks.length}`;
-  list.innerHTML = items.map((task) => {
-    const selected = state.selectedTasks.has(task.id);
-    const key = diffKey(task.difficulty);
-    return `<label class="taskitem ${selected ? "sel" : ""}">
-      <input type="checkbox" data-task="${esc(task.id)}" ${selected ? "checked" : ""} ${all ? "disabled" : ""}>
-      <span class="tid">${esc(task.id)}</span>
-      <span class="tsuite">${esc(task.suite || "-")}</span>
-      <span class="tdiff"><span class="diff ${key}">${esc(task.difficulty || "-")}</span></span>
-      <span class="tsummary" title="${esc(task.summary)}">${esc(task.summary || "")}</span>
-    </label>`;
+
+  const groups = new Map();
+  items.forEach((task) => {
+    const suite = task.suite || "未分类";
+    const dimension = task.dimension || "其他维度";
+    if (!groups.has(suite)) groups.set(suite, new Map());
+    const dimensions = groups.get(suite);
+    if (!dimensions.has(dimension)) dimensions.set(dimension, []);
+    dimensions.get(dimension).push(task);
+  });
+
+  tree.innerHTML = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([suite, dimensions]) => {
+    const suiteIds = [...dimensions.values()].flat().map((task) => task.id);
+    const suiteSelected = suiteIds.filter((id) => state.selectedTasks.has(id)).length;
+    const suiteCheck = suiteSelected === suiteIds.length ? "checked" :
+      suiteSelected ? "mixed" : "";
+
+    const dimensionHtml = [...dimensions.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dimension, tasks]) => {
+      const dimIds = tasks.map((task) => task.id);
+      const dimSelected = dimIds.filter((id) => state.selectedTasks.has(id)).length;
+      const dimCheck = dimSelected === dimIds.length ? "checked" :
+        dimSelected ? "mixed" : "";
+      const taskHtml = tasks.sort((a, b) => a.id.localeCompare(b.id)).map((task) => {
+        const selected = all || state.selectedTasks.has(task.id);
+        const key = diffKey(task.difficulty);
+        return `<label class="tree-task ${selected ? "sel" : ""}" role="treeitem">
+          <input type="checkbox" data-task="${esc(task.id)}" ${selected ? "checked" : ""} ${all ? "disabled" : ""}>
+          <span class="tree-task-id">${esc(task.id)}</span>
+          <span class="diff ${key}">${esc(task.difficulty || "-")}</span>
+        </label>`;
+      }).join("");
+      return `<div class="tree-node tree-dimension">
+        <div class="tree-row">
+          <button type="button" class="tree-toggle" aria-label="折叠维度">⌄</button>
+          <input type="checkbox" data-tree-kind="dimension" data-suite="${esc(suite)}" data-dimension="${esc(dimension)}" ${dimCheck === "checked" ? "checked" : ""} ${dimCheck === "mixed" ? "mixed" : ""} ${all ? "disabled" : ""}>
+          <span class="tree-name">${esc(dimension)}</span>
+          <span class="tree-count">${tasks.length}</span>
+        </div>
+        <div class="tree-children">${taskHtml}</div>
+      </div>`;
+    }).join("");
+
+    return `<div class="tree-node tree-suite">
+      <div class="tree-row">
+        <button type="button" class="tree-toggle" aria-label="折叠套件">⌄</button>
+        <input type="checkbox" data-tree-kind="suite" data-suite="${esc(suite)}" ${suiteCheck === "checked" ? "checked" : ""} ${suiteCheck === "mixed" ? "mixed" : ""} ${all ? "disabled" : ""}>
+        <span class="tree-name">${esc(suite)}</span>
+        <span class="tree-count">${suiteIds.length}</span>
+      </div>
+      <div class="tree-children">${dimensionHtml}</div>
+    </div>`;
   }).join("") || '<div class="empty">无匹配任务</div>';
 
-  list.classList.toggle("is-disabled", all);
-  list.scrollTop = scrollTop;
+  tree.classList.toggle("is-disabled", all);
+  tree.querySelectorAll('input[mixed]').forEach((input) => input.indeterminate = true);
+  tree.scrollTop = scrollTop;
   renderTaskListFoot();
 }
 
@@ -586,27 +617,65 @@ $("taskFilter").addEventListener("input", renderTaskList);
 $("taskTableFilter").addEventListener("input", renderTaskTable);
 
 $("allTasks").addEventListener("change", () => {
+  if ($("allTasks").checked) state.selectedTasks.clear();
+  $("suite").value = "";
   renderTaskList();
   updateSelectionSummary();
 });
 
-$("taskList").addEventListener("change", (event) => {
-  const checkbox = event.target.closest("input[data-task]");
-  if (!checkbox) return;
-  const taskId = checkbox.dataset.task;
-  if (checkbox.checked) state.selectedTasks.add(taskId);
-  else state.selectedTasks.delete(taskId);
-  checkbox.closest(".taskitem")?.classList.toggle("sel", checkbox.checked);
-  renderTaskListFoot();
+$("clearTasks").addEventListener("click", () => {
+  $("allTasks").checked = false;
+  $("taskFilter").value = "";
+  state.selectedTasks.clear();
+  renderTaskList();
   updateSelectionSummary();
 });
 
-$("suiteChips").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-suite]");
-  if (!button) return;
-  state.activeSuite = button.dataset.suite;
-  renderSuiteControls();
+$("expandTree").addEventListener("click", (event) => {
+  const tree = $("taskTree");
+  const collapsing = event.currentTarget.dataset.collapsed !== "true";
+  tree.querySelectorAll(".tree-children").forEach((children) => {
+    children.hidden = collapsing;
+  });
+  tree.querySelectorAll(".tree-toggle").forEach((toggle) => {
+    toggle.textContent = collapsing ? "›" : "⌄";
+  });
+  event.currentTarget.dataset.collapsed = String(collapsing);
+  event.currentTarget.textContent = collapsing ? "展开全部" : "折叠全部";
+});
+
+$("taskTree").addEventListener("click", (event) => {
+  const toggle = event.target.closest(".tree-toggle");
+  if (!toggle) return;
+  const node = toggle.closest(".tree-node");
+  const children = node.querySelector(":scope > .tree-children");
+  if (!children) return;
+  children.hidden = !children.hidden;
+  toggle.textContent = children.hidden ? "›" : "⌄";
+});
+
+$("taskTree").addEventListener("change", (event) => {
+  const checkbox = event.target;
+  $("allTasks").checked = false;
+
+  if (checkbox.dataset.treeKind === "suite") {
+    state.tasks.filter((task) => (task.suite || "未分类") === checkbox.dataset.suite)
+      .forEach((task) => checkbox.checked
+        ? state.selectedTasks.add(task.id)
+        : state.selectedTasks.delete(task.id));
+  } else if (checkbox.dataset.treeKind === "dimension") {
+    state.tasks.filter((task) =>
+      (task.suite || "未分类") === checkbox.dataset.suite &&
+      (task.dimension || "其他维度") === checkbox.dataset.dimension)
+      .forEach((task) => checkbox.checked
+        ? state.selectedTasks.add(task.id)
+        : state.selectedTasks.delete(task.id));
+  } else if (checkbox.dataset.task) {
+    if (checkbox.checked) state.selectedTasks.add(checkbox.dataset.task);
+    else state.selectedTasks.delete(checkbox.dataset.task);
+  }
   renderTaskList();
+  updateSelectionSummary();
 });
 
 $("difficultyChips").addEventListener("click", (event) => {

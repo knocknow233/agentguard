@@ -15,6 +15,16 @@ def test_web_console_index_and_assets():
     assert client.get("/app.css").status_code == 200
 
 
+def test_web_console_uses_tree_task_selector():
+    client = TestClient(create_app())
+    html = client.get("/").text
+    assert 'id="taskTree"' in html
+    assert 'id="expandTree" data-collapsed="false"' in html
+    assert 'id="clearTasks"' in html
+    assert 'id="taskList"' not in html
+    assert 'id="suiteChips"' not in html
+
+
 def test_web_theme_supports_manual_and_system_modes():
     client = TestClient(create_app())
     css = client.get("/app.css").text
